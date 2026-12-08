@@ -1,7 +1,7 @@
 require "time"
 require "uri"
 
-module CredentialsStudio
+module RailsCredentialsWeb
   # One leaf value in a credentials file, addressed by its dotted path
   # (e.g. "aws.access_key_id"), plus its non-secret metadata.
   class Secret

@@ -1,11 +1,11 @@
-require_relative "lib/credentials_studio/version"
+require_relative "lib/rails_credentials_web/version"
 
 Gem::Specification.new do |spec|
-  spec.name        = "credentials_studio"
-  spec.version     = CredentialsStudio::VERSION
+  spec.name        = "rails_credentials_web"
+  spec.version     = RailsCredentialsWeb::VERSION
   spec.authors     = ["Your Name"]
-  spec.summary     = "A Doppler-style GUI for Rails encrypted credentials."
-  spec.description = "Mountable Rails engine that lists, reveals and adds secrets in config/credentials*.yml.enc, " \
+  spec.summary     = "A web UI for Rails encrypted credentials."
+  spec.description = "Mountable Rails engine that lists, reveals, adds and edits secrets in config/credentials*.yml.enc, " \
                      "with non-secret metadata (types, notes, timestamps) kept alongside for staleness tracking and change requests."
   spec.license     = "MIT"
   spec.required_ruby_version = ">= 3.0"

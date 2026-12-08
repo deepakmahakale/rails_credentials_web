@@ -1,4 +1,4 @@
-module CredentialsStudio
+module RailsCredentialsWeb
   class SecretsController < ApplicationController
     before_action :load_environments
     before_action :load_environment, except: :index
@@ -30,7 +30,7 @@ module CredentialsStudio
       end
 
       comments_dropped = @environment.add(key, value)
-      metadata.record_created(@environment.name, key, type: type, note: note, by: current_studio_user)
+      metadata.record_created(@environment.name, key, type: type, note: note, by: current_credentials_user)
 
       notice = "Added #{key} to #{@environment.relative_path}."
       notice += " The file was rewritten, so its YAML comments were removed." if comments_dropped
@@ -58,7 +58,7 @@ module CredentialsStudio
       # 1 == 1.0 in Ruby, but "1" vs 1 vs 1.0 are different secrets in YAML.
       value_changed = !(current.value == value && current.value.class == value.class)
       comments_dropped = value_changed && @environment.update(key, value)
-      metadata.record_updated(@environment.name, key, type: type, note: note, by: current_studio_user, value_changed: value_changed)
+      metadata.record_updated(@environment.name, key, type: type, note: note, by: current_credentials_user, value_changed: value_changed)
 
       notice = value_changed ? "Updated #{key} in #{@environment.relative_path}." : "Saved the type and note for #{key}. The value didn't change."
       notice += " The file was rewritten, so its YAML comments were removed." if comments_dropped
@@ -72,18 +72,18 @@ module CredentialsStudio
       render :index, status: :unprocessable_entity
     end
 
-    # Starts tracking every secret in this file that was added outside the studio.
+    # Starts tracking every secret in this file that was added outside this UI.
     def sync
       if (problem = @environment.problem)
         return redirect_to(environment_path(@environment), alert: problem)
       end
 
-      keys = metadata.sync(@environment.name, @environment.secrets(metadata), by: current_studio_user)
+      keys = metadata.sync(@environment.name, @environment.secrets(metadata), by: current_credentials_user)
       notice = if keys.empty?
         "Every secret in #{@environment.relative_path} is already tracked."
       else
         "Now tracking #{keys.size} #{'secret'.pluralize(keys.size)} from #{@environment.relative_path}. " \
-          "Their history starts today; commit config/credentials_studio.yml."
+          "Their history starts today; commit config/credentials_meta.yml."
       end
       redirect_to environment_path(@environment), notice: notice
     end

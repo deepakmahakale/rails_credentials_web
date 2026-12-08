@@ -1,7 +1,7 @@
 require "yaml"
 require "pathname"
 
-module CredentialsStudio
+module RailsCredentialsWeb
   # One encrypted credentials file: config/credentials.yml.enc ("default")
   # or config/credentials/<name>.yml.enc, plus the key that opens it.
   class Environment

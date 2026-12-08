@@ -1,8 +1,8 @@
 require "open3"
 
-module CredentialsStudio
+module RailsCredentialsWeb
   class Configuration
-    # Who may open the studio. Receives the controller; return true to allow.
+    # Who may open the UI. Receives the controller; return true to allow.
     # Default: development only, and only from this machine.
     attr_accessor :authorize
 
@@ -18,7 +18,7 @@ module CredentialsStudio
     def initialize
       @authorize     = ->(controller) { Rails.env.development? && controller.request.local? }
       @current_user  = ->(_controller) { Configuration.git_user }
-      @metadata_path = "config/credentials_studio.yml"
+      @metadata_path = "config/credentials_meta.yml"
     end
 
     def self.git_user

@@ -1,9 +1,9 @@
 require "yaml"
 require "time"
 
-module CredentialsStudio
+module RailsCredentialsWeb
   # Non-secret facts about each secret, kept in a plain YAML file next to the
-  # encrypted credentials (config/credentials_studio.yml by default):
+  # encrypted credentials (config/credentials_meta.yml by default):
   #
   #   default:
   #     stripe.secret_key:
@@ -17,7 +17,7 @@ module CredentialsStudio
   # expiry reminders and change requests build on this file.
   class Metadata
     HEADER = <<~TXT
-      # Managed by credentials_studio. Holds types, notes and timestamps for
+      # Managed by rails_credentials_web. Holds types, notes and timestamps for
       # your credentials, never their values. Safe to commit.
       #
       # stale_after_days: secrets whose value hasn't changed for more than this
@@ -37,7 +37,7 @@ module CredentialsStudio
     end
 
     def self.current
-      new(Rails.root.join(CredentialsStudio.config.metadata_path))
+      new(Rails.root.join(RailsCredentialsWeb.config.metadata_path))
     end
 
     def for(env, key)
@@ -89,7 +89,7 @@ module CredentialsStudio
       save!
     end
 
-    # Starts tracking secrets that were added outside the studio. Their real
+    # Starts tracking secrets that were added outside this UI. Their real
     # change time is unknown, so the clock starts now and `synced_at` marks it.
     # Returns the keys that were picked up.
     def sync(env, secrets, by:)

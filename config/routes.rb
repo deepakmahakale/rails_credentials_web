@@ -1,4 +1,4 @@
-CredentialsStudio::Engine.routes.draw do
+RailsCredentialsWeb::Engine.routes.draw do
   root to: "secrets#index"
 
   scope ":env", constraints: { env: /[A-Za-z0-9_\-]+/ } do

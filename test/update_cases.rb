@@ -4,7 +4,7 @@ def run(name, yaml, key, value)
     keyp = File.join(d, "t.key"); File.write(keyp, ActiveSupport::EncryptedConfiguration.generate_key)
     encp = File.join(d, "t.yml.enc")
     ActiveSupport::EncryptedConfiguration.new(config_path: encp, key_path: keyp, env_key: "NOPE", raise_if_missing_key: true).write(yaml)
-    env = CredentialsStudio::Environment.new("t", encp, keyp)
+    env = RailsCredentialsWeb::Environment.new("t", encp, keyp)
     rewritten = env.update(key, value)
     out = ActiveSupport::EncryptedConfiguration.new(config_path: encp, key_path: keyp, env_key: "NOPE", raise_if_missing_key: true).read
     puts "== #{name}  (rewritten=#{rewritten})"; puts out

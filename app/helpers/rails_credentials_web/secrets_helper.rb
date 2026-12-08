@@ -1,4 +1,4 @@
-module CredentialsStudio
+module RailsCredentialsWeb
   module SecretsHelper
     TYPE_GLYPHS = {
       "string"    => "abc",
@@ -23,21 +23,21 @@ module CredentialsStudio
       if secret.synced?
         content_tag(:span, "tracked #{time_ago_in_words(secret.updated_at)} ago", class: "cs-age cs-age--muted",
                     title: "Tracking since #{secret.updated_at.utc.strftime('%Y-%m-%d %H:%M UTC')}. " \
-                           "It was last changed outside Credentials Studio, so the real date is unknown.")
+                           "It was last changed outside Rails Credentials Web, so the real date is unknown.")
       elsif secret.tracked?
         by = secret.updated_by.present? ? " by #{secret.updated_by}" : ""
         content_tag(:span, "#{time_ago_in_words(secret.updated_at)} ago",
                     class: "cs-age", title: "Last changed #{secret.updated_at.utc.strftime('%Y-%m-%d %H:%M UTC')}#{by}")
       else
         content_tag(:span, "untracked", class: "cs-age cs-age--muted",
-                    title: "Added outside Credentials Studio, so there's no change history yet.")
+                    title: "Added outside Rails Credentials Web, so there's no change history yet.")
       end
     end
 
     def staleness_badge(level)
       return unless level
       days = @stale_after_days.fetch(level.to_s)
-      settings = "#{CredentialsStudio::Metadata::SETTINGS_KEY} in #{CredentialsStudio.config.metadata_path}"
+      settings = "#{RailsCredentialsWeb::Metadata::SETTINGS_KEY} in #{RailsCredentialsWeb.config.metadata_path}"
       content_tag(:span, safe_join([icon(:clock), level == :error ? "Rotate now" : "Rotate soon"]),
                   class: "cs-badge cs-badge--#{level}",
                   title: "Value not changed in over #{days} days. Thresholds are under #{settings}; " \
@@ -58,7 +58,7 @@ module CredentialsStudio
         sync:   '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/>',
         search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
         lock:   '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
-        note:   '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12Z"/>',
+        info:   '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
         clock:  '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         key:    '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/>'
       }
