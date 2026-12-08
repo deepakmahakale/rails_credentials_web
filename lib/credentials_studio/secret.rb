@@ -43,8 +43,20 @@ module CredentialsStudio
     def updated_at = parse_time(meta["updated_at"])
     def updated_by = meta["updated_by"]
 
-    def stale?(after = CredentialsStudio.config.stale_after)
-      updated_at.present? && updated_at < Time.now - after
+    # Picked up by "Sync" rather than changed here, so updated_at is only when tracking began.
+    def synced?    = meta["synced_at"].present?
+
+    # Lists and nested groups stay with bin/rails credentials:edit.
+    def editable?  = !@value.is_a?(Hash) && !@value.is_a?(Array)
+
+    # :error, :warning or nil, given Metadata#stale_after_days. Untracked secrets
+    # have no date, so they're never flagged; nor are keys matching an ignore
+    # pattern (`*` matches across dots, so `aws.*` covers aws.s3.key too).
+    def staleness(stale_after_days)
+      return unless updated_at
+      return if stale_after_days.fetch("ignore").any? { |pattern| File.fnmatch?(pattern, key) }
+      age_days = (Time.now - updated_at) / 86_400
+      %w[error warning].find { |level| age_days > stale_after_days.fetch(level) }&.to_sym
     end
 
     # Value as it should be shown when revealed in the UI.

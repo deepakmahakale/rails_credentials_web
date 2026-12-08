@@ -42,6 +42,52 @@ module CredentialsStudio
       render :index, status: :unprocessable_entity
     end
 
+    def update
+      key   = params.require(:secret).fetch(:key, "").strip
+      type  = params[:secret][:type].presence || "string"
+      note  = params[:secret][:note]
+
+      if (problem = @environment.problem)
+        raise Environment::InvalidSecret, problem
+      end
+
+      current = @environment.secret(key, metadata)
+      raise Environment::InvalidSecret, "#{key} isn't a single value, so it can't be edited here." unless current.editable?
+
+      value = Secret.coerce(params[:secret][:value], type)
+      # 1 == 1.0 in Ruby, but "1" vs 1 vs 1.0 are different secrets in YAML.
+      value_changed = !(current.value == value && current.value.class == value.class)
+      comments_dropped = value_changed && @environment.update(key, value)
+      metadata.record_updated(@environment.name, key, type: type, note: note, by: current_studio_user, value_changed: value_changed)
+
+      notice = value_changed ? "Updated #{key} in #{@environment.relative_path}." : "Saved the type and note for #{key}. The value didn't change."
+      notice += " The file was rewritten, so its YAML comments were removed." if comments_dropped
+      redirect_to environment_path(@environment, changed: key), notice: notice
+    rescue KeyError
+      redirect_to environment_path(@environment), alert: "#{key} no longer exists in #{@environment.relative_path}."
+    rescue ArgumentError, Environment::InvalidSecret => e
+      @form = { mode: "edit", key: key, type: type, note: note, value: params.dig(:secret, :value) }
+      @form_error = e.message
+      load_secrets
+      render :index, status: :unprocessable_entity
+    end
+
+    # Starts tracking every secret in this file that was added outside the studio.
+    def sync
+      if (problem = @environment.problem)
+        return redirect_to(environment_path(@environment), alert: problem)
+      end
+
+      keys = metadata.sync(@environment.name, @environment.secrets(metadata), by: current_studio_user)
+      notice = if keys.empty?
+        "Every secret in #{@environment.relative_path} is already tracked."
+      else
+        "Now tracking #{keys.size} #{'secret'.pluralize(keys.size)} from #{@environment.relative_path}. " \
+          "Their history starts today; commit config/credentials_studio.yml."
+      end
+      redirect_to environment_path(@environment), notice: notice
+    end
+
     private
 
     def metadata
@@ -69,6 +115,7 @@ module CredentialsStudio
     def load_secrets
       @problem = @environment.problem
       @secrets = @problem ? [] : @environment.secrets(metadata).sort_by(&:key)
+      @stale_after_days = metadata.stale_after_days
     end
   end
 end

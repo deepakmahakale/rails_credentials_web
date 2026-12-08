@@ -12,16 +12,13 @@ module CredentialsStudio
 
     # Where non-secret metadata (types, notes, timestamps) is stored.
     # Relative to Rails.root. Safe to commit: it never contains values.
+    # Its `stale_after_days:` section also sets when secrets are flagged as stale.
     attr_accessor :metadata_path
-
-    # Secrets not changed for this long are flagged as stale in the UI.
-    attr_accessor :stale_after
 
     def initialize
       @authorize     = ->(controller) { Rails.env.development? && controller.request.local? }
       @current_user  = ->(_controller) { Configuration.git_user }
       @metadata_path = "config/credentials_studio.yml"
-      @stale_after   = 90 * 24 * 60 * 60 # 90 days, in seconds
     end
 
     def self.git_user

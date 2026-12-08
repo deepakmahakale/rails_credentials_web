@@ -74,25 +74,14 @@ module CredentialsStudio
     # Returns true if the file had to be fully rewritten (which drops YAML comments).
     def add(key, value)
       segments = validate_new_key!(key)
-      nested   = segments.reverse.inject(value) { |acc, seg| { seg => acc } }
+      write!(segments, value, insert_as_text(segments, value))
+    end
 
-      # First try an in-place text edit so existing comments and layout survive;
-      # every candidate is re-parsed and checked before anything is written.
-      new_raw, rewritten = nil, false
-      candidate = insert_as_text(segments, value)
-      new_raw = candidate if candidate && written_correctly?(candidate, segments, value)
-
-      unless new_raw
-        merged = deep_dup(data)
-        deep_set(merged, segments, value)
-        new_raw   = dump(merged)
-        rewritten = raw.to_s.match?(/^\s*#/)
-        raise Error, "Couldn't serialize the new secret safely; nothing was written." unless written_correctly?(new_raw, segments, value)
-      end
-
-      encrypted.write(new_raw)
-      reset!
-      rewritten
+    # Changes the value of an existing secret.
+    # Returns true if the file had to be fully rewritten (which drops YAML comments).
+    def update(key, value)
+      segments = validate_existing_key!(key)
+      write!(segments, value, replace_as_text(segments, value))
     end
 
     private
@@ -117,6 +106,26 @@ module CredentialsStudio
       end
     end
 
+    # Writes the first candidate (an in-place text edit, so comments and layout
+    # survive) that re-parses to exactly the intended change; otherwise re-dumps
+    # the whole file. Every candidate is checked before anything is written.
+    def write!(segments, value, candidates)
+      rewritten = false
+      new_raw   = Array(candidates).find { |text| written_correctly?(text, segments, value) }
+
+      unless new_raw
+        merged = deep_dup(data)
+        deep_set(merged, segments, value)
+        new_raw   = dump(merged)
+        rewritten = raw.to_s.match?(/^\s*#/)
+        raise Error, "Couldn't serialize the secret safely; nothing was written." unless written_correctly?(new_raw, segments, value)
+      end
+
+      encrypted.write(new_raw)
+      reset!
+      rewritten
+    end
+
     def reset!
       @raw = @data = nil
     end
@@ -134,32 +143,94 @@ module CredentialsStudio
     # parent block (or at the end of the file for a new top-level key).
     # Returns nil when the layout is too unusual to edit safely.
     def insert_as_text(segments, value)
-      lines = raw.to_s.lines
-      lines[-1] = lines[-1] + "\n" if lines.any? && !lines[-1].end_with?("\n")
-      content = ->(l) { l.strip != "" && !l.lstrip.start_with?("#") && l.strip != "---" }
-      indent  = ->(l) { l[/\A */].size }
-
-      from, to, parent_indent = 0, lines.size, -1
+      lines    = text_lines
       existing = segments.take_while.with_index { |_, i| key?(dig_parent(segments, i), segments[i]) }
-      existing.each do |seg|
-        child_indent = lines[from...to].find(&content)&.then(&indent)
-        return nil unless child_indent && child_indent > parent_indent
-        pattern = /\A {#{child_indent}}(?::?#{Regexp.escape(seg)}|"#{Regexp.escape(seg)}"|'#{Regexp.escape(seg)}'):[ \t]*(#.*)?\n\z/
-        i = (from...to).find { |n| lines[n].match?(pattern) }
-        return nil unless i # e.g. flow style `aws: {a: 1}` — fall back
-        block_end = ((i + 1)...to).find { |n| content.(lines[n]) && indent.(lines[n]) <= child_indent } || to
-        from, to, parent_indent = i + 1, block_end, child_indent
-      end
+      from, to, parent_indent = block_for(lines, existing)
+      return nil unless from
 
       remaining = segments.drop(existing.size)
       nested    = remaining.reverse.inject(value) { |acc, seg| { seg => acc } }
-      body_indent = existing.empty? ? 0 : (lines[from...to].find(&content)&.then(&indent) || parent_indent + 2)
-      snippet = dump(nested).lines.map { |l| l.strip.empty? ? l : (" " * body_indent) + l }
+      body_indent = existing.empty? ? 0 : (child_indent(lines, from, to) || parent_indent + 2)
+      snippet = indented(dump(nested), body_indent)
 
-      last_content = (from...to).select { |n| content.(lines[n]) }.max
+      last_content = (from...to).select { |n| content_line?(lines[n]) }.max
       at = existing.empty? ? lines.size : (last_content ? last_content + 1 : from)
       lines.insert(at, *snippet).join
     end
+
+    # Swaps the lines holding an existing leaf's value (the key line plus any
+    # block-scalar or continuation lines under it) and leaves the rest alone.
+    # Returns nil when the layout is too unusual to edit safely.
+    def replace_as_text(segments, value)
+      lines = text_lines
+      *parents, leaf = segments
+      from, to, = block_for(lines, parents)
+      return nil unless from
+
+      leaf_indent = child_indent(lines, from, to)
+      return nil unless leaf_indent
+      i = (from...to).find { |n| lines[n].match?(key_line(leaf, leaf_indent, "(?:[ \\t]|\\n)")) }
+      return nil unless i
+
+      value_end = ((i + 1)...to).find { |n| content_line?(lines[n]) && indent_of(lines[n]) <= leaf_indent } || to
+      value_end -= 1 while value_end > i + 1 && !content_line?(lines[value_end - 1]) # keep trailing blanks/comments
+
+      # Keep the key exactly as written (`:key:`, `"key":`) and only swap what follows it.
+      key_text = lines[i][key_line(leaf, leaf_indent, "")]
+      first, *rest = dump({ leaf => value }).lines
+      first = key_text + first.sub(/\A(?:"[^"]*"|'[^']*'|[^:\s]+):/, "")
+      snippet = [first, *indented(rest.join, leaf_indent)]
+
+      # A one-line value keeps the line's inline comment.
+      comment = inline_comment(lines[i], dig(data, segments)) if rest.empty?
+      candidates = []
+      candidates << (lines[0...i] + [first.chomp + comment + "\n"] + lines[value_end..]).join if comment
+      candidates << (lines[0...i] + snippet + lines[value_end..]).join
+    end
+
+    # Walks down a chain of block-style parent keys. Returns the line range holding
+    # the last parent's children and that parent's indent ([0, size, -1] for the
+    # top level), or nil for layouts we won't edit as text (e.g. `aws: {a: 1}`).
+    def block_for(lines, parents)
+      from, to, parent_indent = 0, lines.size, -1
+      parents.each do |seg|
+        indent = child_indent(lines, from, to)
+        return nil unless indent && indent > parent_indent
+        i = (from...to).find { |n| lines[n].match?(key_line(seg, indent, "[ \\t]*(#.*)?\\n\\z")) }
+        return nil unless i
+        block_end = ((i + 1)...to).find { |n| content_line?(lines[n]) && indent_of(lines[n]) <= indent } || to
+        from, to, parent_indent = i + 1, block_end, indent
+      end
+      [from, to, parent_indent]
+    end
+
+    # The trailing `# ...` of a `key: value # ...` line: the first ` #` before which
+    # the line still parses to the old value (so a `#` inside quotes doesn't count).
+    def inline_comment(line, old_value)
+      line = line.chomp
+      starts = line.to_enum(:scan, /[ \t]+#/).map { Regexp.last_match.begin(0) }
+      at = starts.find do |n|
+        parsed = parse(line[0...n].lstrip) rescue nil
+        parsed.is_a?(Hash) && parsed.values.first == old_value
+      end
+      line[at..] if at
+    end
+
+    def text_lines
+      lines = raw.to_s.lines
+      lines[-1] = lines[-1] + "\n" if lines.any? && !lines[-1].end_with?("\n")
+      lines
+    end
+
+    def key_line(seg, indent, rest)
+      s = Regexp.escape(seg)
+      /\A {#{indent}}(?::?#{s}|"#{s}"|'#{s}'):#{rest}/
+    end
+
+    def content_line?(line) = line.strip != "" && !line.lstrip.start_with?("#") && line.strip != "---"
+    def indent_of(line)     = line[/\A */].size
+    def child_indent(lines, from, to) = lines[from...to].find { |l| content_line?(l) }&.then { |l| indent_of(l) }
+    def indented(yaml, indent)        = yaml.lines.map { |l| l.strip.empty? ? l : (" " * indent) + l }
 
     def dig_parent(segments, i)
       i.zero? ? data : dig(data, segments.first(i))
@@ -169,13 +240,13 @@ module CredentialsStudio
       parsed = parse(text)
       return false unless parsed.is_a?(Hash) && present_at?(parsed, segments) && dig(parsed, segments) == value
 
-      # Every pre-existing secret must survive untouched (an empty `parent: {}`
-      # that now holds the new key is the one allowed difference).
+      # Every other secret must survive untouched (an empty `parent: {}` that
+      # now holds a new key is the one allowed difference).
       new_key = segments.join(".")
-      before  = flatten(data).reject { |k, v| v == {} && new_key.start_with?("#{k}.") }.to_h
+      before  = flatten(data).reject { |k, v| k == new_key || (v == {} && new_key.start_with?("#{k}.")) }.to_h
       after   = flatten(parsed).reject { |k, _| k == new_key }.to_h
       before == after
-    rescue Psych::SyntaxError
+    rescue Psych::Exception # syntax errors, and aliases whose anchor the edit removed
       false
     end
 
@@ -190,11 +261,22 @@ module CredentialsStudio
         break unless key?(node, seg)
         child = fetch(node, seg)
         if i == segments.size - 1
-          raise InvalidSecret, "#{segments.join('.')} already exists. Editing comes in a later version."
+          raise InvalidSecret, "#{segments.join('.')} already exists. Use its edit button to change it."
         elsif !child.is_a?(Hash)
           raise InvalidSecret, "#{segments[0..i].join('.')} already holds a value, so it can't have nested keys."
         end
         node = child
+      end
+      segments
+    end
+
+    def validate_existing_key!(key)
+      segments = key.to_s.strip.split(".", -1)
+      raise KeyError, key unless segments.any? && present_at?(data, segments)
+
+      case dig(data, segments)
+      when Hash  then raise InvalidSecret, "#{key} is a group of keys, not a value."
+      when Array then raise InvalidSecret, "#{key} holds a list. Edit it with bin/rails credentials:edit."
       end
       segments
     end

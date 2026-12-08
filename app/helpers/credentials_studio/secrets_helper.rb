@@ -20,7 +20,11 @@ module CredentialsStudio
     end
 
     def secret_age(secret)
-      if secret.tracked?
+      if secret.synced?
+        content_tag(:span, "tracked #{time_ago_in_words(secret.updated_at)} ago", class: "cs-age cs-age--muted",
+                    title: "Tracking since #{secret.updated_at.utc.strftime('%Y-%m-%d %H:%M UTC')}. " \
+                           "It was last changed outside Credentials Studio, so the real date is unknown.")
+      elsif secret.tracked?
         by = secret.updated_by.present? ? " by #{secret.updated_by}" : ""
         content_tag(:span, "#{time_ago_in_words(secret.updated_at)} ago",
                     class: "cs-age", title: "Last changed #{secret.updated_at.utc.strftime('%Y-%m-%d %H:%M UTC')}#{by}")
@@ -28,6 +32,16 @@ module CredentialsStudio
         content_tag(:span, "untracked", class: "cs-age cs-age--muted",
                     title: "Added outside Credentials Studio, so there's no change history yet.")
       end
+    end
+
+    def staleness_badge(level)
+      return unless level
+      days = @stale_after_days.fetch(level.to_s)
+      settings = "#{CredentialsStudio::Metadata::SETTINGS_KEY} in #{CredentialsStudio.config.metadata_path}"
+      content_tag(:span, safe_join([icon(:clock), level == :error ? "Rotate now" : "Rotate soon"]),
+                  class: "cs-badge cs-badge--#{level}",
+                  title: "Value not changed in over #{days} days. Thresholds are under #{settings}; " \
+                         "add this key to its ignore list if it shouldn't be rotated.")
     end
 
     def app_name
@@ -40,6 +54,8 @@ module CredentialsStudio
         eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.7 0 10.5 7 10.5 7a18.6 18.6 0 0 1-3.2 4.2M6.6 6.6C3.4 8.6 1.5 12 1.5 12s3.8 7 10.5 7c1.9 0 3.6-.6 5-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
         copy:   '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
         plus:   '<path d="M12 5v14M5 12h14"/>',
+        edit:   '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+        sync:   '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/>',
         search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
         lock:   '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         note:   '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12Z"/>',
