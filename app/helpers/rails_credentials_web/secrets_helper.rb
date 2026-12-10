@@ -23,12 +23,11 @@ module RailsCredentialsWeb
     def secret_age(secret)
       if secret.synced?
         content_tag(:span, "tracked #{time_ago_in_words(secret.updated_at)} ago", class: "cs-age cs-age--muted",
-                    title: "Tracking since #{secret.updated_at.utc.strftime('%Y-%m-%d %H:%M UTC')}. " \
+                    title: "Tracking since #{utc(secret.updated_at)}. " \
                            "It was last changed outside Rails Credentials Web, so the real date is unknown.")
       elsif secret.tracked?
-        by = secret.updated_by.present? ? " by #{secret.updated_by}" : ""
-        content_tag(:span, "#{time_ago_in_words(secret.updated_at)} ago",
-                    class: "cs-age", title: "Last changed #{secret.updated_at.utc.strftime('%Y-%m-%d %H:%M UTC')}#{by}")
+        by = " by #{secret.updated_by}" if secret.updated_by.present?
+        content_tag(:span, "#{time_ago_in_words(secret.updated_at)} ago", class: "cs-age", title: "Last changed #{utc(secret.updated_at)}#{by}")
       else
         content_tag(:span, "untracked", class: "cs-age cs-age--muted",
                     title: "Added outside Rails Credentials Web, so there's no change history yet.")
@@ -45,9 +44,9 @@ module RailsCredentialsWeb
                          "add this key to its ignore list if it shouldn't be rotated.")
     end
 
-    def app_name
-      Rails.application.class.respond_to?(:module_parent_name) ? Rails.application.class.module_parent_name : Rails.application.class.parent_name
-    end
+    def utc(time) = time.utc.strftime("%Y-%m-%d %H:%M UTC")
+
+    def app_name = Rails.application.class.module_parent_name
 
     def icon(name)
       paths = {

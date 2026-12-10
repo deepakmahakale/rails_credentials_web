@@ -65,9 +65,8 @@ module RailsCredentialsWeb
 
     def record_created(env, key, type:, note:, by:)
       now = Time.now.utc.iso8601
-      entry = { "type" => type, "note" => note.presence, "created_at" => now,
-                "updated_at" => now, "updated_by" => by }.compact
-      (data[env.to_s] ||= {})[key.to_s] = entry
+      store env, key, { "type" => type, "note" => note.to_s.strip.presence, "created_at" => now,
+                        "updated_at" => now, "updated_by" => by }.compact
       save!
     end
 
@@ -77,15 +76,12 @@ module RailsCredentialsWeb
     def record_updated(env, key, type:, note:, by:, value_changed:)
       now   = Time.now.utc.iso8601
       entry = self.for(env, key)
-      entry["type"] = type
-      note.present? ? entry["note"] = note.strip : entry.delete("note")
+      entry.merge!("type" => type, "note" => note.to_s.strip.presence)
       entry["created_at"] ||= now
       if value_changed || entry["updated_at"].blank?
-        entry["updated_at"] = now
-        entry["updated_by"] = by
-        entry.delete("synced_at")
+        entry.merge!("updated_at" => now, "updated_by" => by, "synced_at" => nil)
       end
-      (data[env.to_s] ||= {})[key.to_s] = entry
+      store env, key, entry.compact
       save!
     end
 
@@ -100,13 +96,17 @@ module RailsCredentialsWeb
         entry["type"] ||= secret.type
         entry["created_at"] ||= now
         entry.merge!("updated_at" => now, "updated_by" => by, "synced_at" => now)
-        (data[env.to_s] ||= {})[secret.key] = entry
+        store env, secret.key, entry
       end
       save! if pending.any?
       pending.map(&:key)
     end
 
     private
+
+    def store(env, key, entry)
+      (data[env.to_s] ||= {})[key.to_s] = entry
+    end
 
     def data
       @data ||= if path.exist?

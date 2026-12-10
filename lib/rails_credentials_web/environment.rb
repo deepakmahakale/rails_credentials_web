@@ -5,6 +5,7 @@ module RailsCredentialsWeb
   # One encrypted credentials file: config/credentials.yml.enc ("default")
   # or config/credentials/<name>.yml.enc, plus the key that opens it.
   class Environment
+    NAME        = /[\w-]+/ # file names we list; also the route constraint for :env
     KEY_SEGMENT = /\A[A-Za-z_][A-Za-z0-9_]*\z/
 
     class InvalidSecret < Error; end
@@ -12,19 +13,13 @@ module RailsCredentialsWeb
     attr_reader :name, :content_path, :key_path
 
     def self.all(root = Rails.root)
-      root = Pathname(root)
-      list = []
+      root   = Pathname(root)
       shared = new("default", root.join("config/credentials.yml.enc"), root.join("config/master.key"))
-      list << shared if shared.exists?
-      Dir[root.join("config/credentials/*.yml.enc").to_s].sort.each do |path|
-        env = File.basename(path, ".yml.enc")
-        list << new(env, Pathname(path), root.join("config/credentials/#{env}.key"))
+      named  = Dir[root.join("config/credentials/*.yml.enc").to_s].sort.filter_map do |path|
+        name = File.basename(path, ".yml.enc")
+        new(name, path, root.join("config/credentials/#{name}.key")) if name.match?(/\A#{NAME}\z/)
       end
-      list
-    end
-
-    def self.find(name, root = Rails.root)
-      all(root).find { |env| env.name == name }
+      [(shared if shared.content_path.exist?), *named].compact
     end
 
     def initialize(name, content_path, key_path)
@@ -35,7 +30,6 @@ module RailsCredentialsWeb
 
     def to_param = name
     def label    = name == "default" ? "shared" : name
-    def exists?  = content_path.exist?
 
     def relative_path
       content_path.relative_path_from(Rails.root).to_s
@@ -114,7 +108,7 @@ module RailsCredentialsWeb
       new_raw   = Array(candidates).find { |text| written_correctly?(text, segments, value) }
 
       unless new_raw
-        merged = deep_dup(data)
+        merged = data.deep_dup
         deep_set(merged, segments, value)
         new_raw   = dump(merged)
         rewritten = raw.to_s.match?(/^\s*#/)
@@ -130,9 +124,10 @@ module RailsCredentialsWeb
       @raw = @data = nil
     end
 
+    # The app's own credentials, loaded the way Rails loads them (symbols, dates, aliases).
+    # Never pass this text a user typed: use YAML.safe_load for that.
     def parse(text)
-      return nil if text.to_s.strip.empty?
-      YAML.respond_to?(:unsafe_load) ? YAML.unsafe_load(text) : YAML.load(text)
+      YAML.unsafe_load(text) unless text.to_s.strip.empty?
     end
 
     def dump(hash)
@@ -251,11 +246,11 @@ module RailsCredentialsWeb
 
     def flow_scalar(item)
       plain = !item.match?(/[,\[\]{}#"']/) && item == item.strip && !item.empty? &&
-              (parse("[#{item}]") rescue nil) == [item]
+              (YAML.safe_load("[#{item}]") rescue nil) == [item] # typed by the user: never unsafe_load
       plain ? item : item.to_json
     end
 
-    def content_line?(line) =line.strip != "" && !line.lstrip.start_with?("#") && line.strip != "---"
+    def content_line?(line) = line.strip != "" && !line.lstrip.start_with?("#") && line.strip != "---"
     def indent_of(line)     = line[/\A */].size
     def child_indent(lines, from, to) = lines[from...to].find { |l| content_line?(l) }&.then { |l| indent_of(l) }
     def indented(yaml, indent)        = yaml.lines.map { |l| l.strip.empty? ? l : (" " * indent) + l }
@@ -302,11 +297,8 @@ module RailsCredentialsWeb
       segments = key.to_s.strip.split(".", -1)
       raise KeyError, key unless segments.any? && present_at?(data, segments)
 
-      case dig(data, segments)
-      when Hash  then raise InvalidSecret, "#{key} is a group of keys, not a value."
-      when ->(v) { v.is_a?(Array) && !v.all?(String) }
-        raise InvalidSecret, "#{key} is a list with non-text items. Edit it with bin/rails credentials:edit."
-      end
+      secret = Secret.new(key: key, value: dig(data, segments))
+      raise InvalidSecret, "#{key} is a group of keys or a list with non-text items, so it can't be edited here." unless secret.editable?
       segments
     end
 
@@ -335,10 +327,6 @@ module RailsCredentialsWeb
         h[k]
       end
       node[real_key(node, leaf)] = value
-    end
-
-    def deep_dup(obj)
-      Marshal.load(Marshal.dump(obj))
     end
 
     def flatten(hash, prefix = nil)

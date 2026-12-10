@@ -14,7 +14,7 @@ module RailsCredentialsWeb
       "list"      => "List"
     }.freeze
 
-    attr_reader :key, :meta
+    attr_reader :key, :value, :meta
 
     def initialize(key:, value:, meta: {})
       @key   = key
@@ -22,10 +22,8 @@ module RailsCredentialsWeb
       @meta  = meta || {}
     end
 
-    # The raw value. Only the reveal endpoint should call this.
-    def value
-      @value
-    end
+    # 1 == 1.0 in Ruby, but "1", 1 and 1.0 are different values in YAML.
+    def same_value?(other) = value == other && value.class == other.class
 
     def segments  = key.split(".")
     def name      = segments.last
