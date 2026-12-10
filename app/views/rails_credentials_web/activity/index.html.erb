@@ -1,0 +1,30 @@
+<%= render "rails_credentials_web/secrets/header", section: :activity %>
+
+<div class="cs-toolbar">
+  <div class="cs-count">Activity <span>(<%= @entries.size %>)</span></div>
+  <% @filters.each do |name, value| %>
+    <%= link_to activity_path(@environment, **@filters.except(name)), class: "cs-chip", title: "Clear this filter" do %>
+      <%= name == :by ? "by" : "key" %> <strong><%= value %></strong> ✕
+    <% end %>
+  <% end %>
+</div>
+
+<% if @entries.empty? %>
+  <div class="cs-empty">
+    <h2><%= @filters.any? ? "Nothing matches these filters" : "No activity yet" %></h2>
+    <p>Adding, changing, deleting and syncing secrets here is logged in <code><%= RailsCredentialsWeb.config.activity_path %></code>. Commit it to share the history with your team.</p>
+  </div>
+<% else %>
+  <% @entries.group_by { |e| activity_day(e["at"]) }.each do |day, entries| %>
+    <h3 class="cs-day"><%= day %></h3>
+    <ol class="cs-log">
+      <% entries.each do |entry| %>
+        <li class="cs-log-row cs-log--<%= entry["event"] %>">
+          <time class="cs-log-time" datetime="<%= entry["at"] %>" title="<%= activity_time(entry["at"], "%Y-%m-%d %H:%M UTC", utc: true) %>"><%= activity_time(entry["at"], "%H:%M") %></time>
+          <span class="cs-log-icon"><%= activity_icon(entry["event"]) %></span>
+          <span class="cs-log-text"><%= activity_sentence(entry) %></span>
+        </li>
+      <% end %>
+    </ol>
+  <% end %>
+<% end %>

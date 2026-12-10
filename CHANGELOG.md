@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Delete a secret** from its row (asks for confirmation first). Like add and edit, only that secret's lines change, comments elsewhere are kept, and the result is verified before it's written. Parent keys left empty are removed too. Its metadata entry is removed; its history stays in the activity log.
+- **Activity log:** `config/credentials_activity.jsonl` records who added, changed, rotated (a value change on a key flagged Rotate soon or Rotate now), edited the note or type of, deleted or synced which secret, and when. It never holds values, and is meant to be committed. Configurable with `activity_path`.
+- **Activity page** per credentials file (`/credentials/<file>/activity`), grouped by day and filterable by person or key, plus a **History** button on every secret.
+- The install generator adds `config/credentials_activity.jsonl merge=union` to `.gitattributes`, so log lines added on two branches merge without conflicts. **Existing installs:** add that line yourself.
+
 ## 0.1.1
 
 ### Security

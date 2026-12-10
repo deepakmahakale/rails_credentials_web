@@ -12,7 +12,8 @@ A web UI for Rails encrypted credentials. Mount it in your app, open `/credentia
 - **Every credentials file as a tab:** `config/credentials.yml.enc` (shown as "shared") plus each `config/credentials/<name>.yml.enc`. The page opens on the file Rails is currently using. Files without a key show a lock.
 - **Values stay masked.** They are never rendered into the page. Reveal, copy and edit each fetch a single value, and those responses are sent with `Cache-Control: no-store`.
 - **Nested keys as dotted paths** (`aws.access_key_id`), with search by key name and a type for each value: String, Multiline, URL, Number, Boolean or List.
-- **Add and edit** a secret's value, type and note. Editing changes only the lines that hold that value, so comments, key style (`:key:`, `"key":`) and layout elsewhere in the file are kept. Every write is parsed back and checked first: the changed secret must read back exactly, and every other secret must be unchanged.
+- **Add, edit and delete** a secret's value, type and note. Changes touch only the lines that hold that value, so comments, key style (`:key:`, `"key":`) and layout elsewhere in the file are kept. Every write is parsed back and checked first: the changed secret must read back exactly, and every other secret must be unchanged. Deleting the last key under a parent removes the parent too.
+- **Activity log:** who added, changed, rotated, deleted or synced which secret, and when, per credentials file, with a **History** button on every secret (see [The activity log](#the-activity-log)).
 - **Notes**, shown under the value. They are stored in a separate file and are never secret.
 - **Last-changed times**, plus **Rotate soon** / **Rotate now** highlights for secrets that haven't changed in a while (see [Stale secrets](#stale-secrets)).
 - **Sync** starts tracking secrets added outside the UI, for example with `bin/rails credentials:edit`.
@@ -36,6 +37,8 @@ The generator adds this line to `config/routes.rb`:
 mount RailsCredentialsWeb::Engine, at: "/credentials" if Rails.env.development?
 ```
 
+It also adds `config/credentials_activity.jsonl merge=union` to `.gitattributes` (see [The activity log](#the-activity-log)). If you installed an earlier version, add that line yourself.
+
 Restart your server and open http://localhost:3000/credentials.
 
 The gem is only needed in development. The mount line refers to it only in development, so leaving it out of other environments is safe.
@@ -58,6 +61,7 @@ end
 | `authorize` | Development only, local requests only (see [Security](#security)) | Receives the controller. Return `true` to allow the request. Anything else gets a 403. |
 | `current_user` | `git config user.name`, else `$USER` | Receives the controller. Recorded as `updated_by` in the metadata file. |
 | `metadata_path` | `config/credentials_meta.yml` | Where types, notes and times are stored, relative to `Rails.root`. |
+| `activity_path` | `config/credentials_activity.jsonl` | Where the activity log is kept, relative to `Rails.root`. If you change it, update the `.gitattributes` line to match. |
 
 ## Security
 
@@ -115,9 +119,24 @@ stale_after_days:
 - Untracked secrets have no date, so they're never flagged. Synced secrets count from the sync date.
 - `stale_after_days` is a reserved top-level key, so don't name a credentials file `stale_after_days.yml.enc`.
 
+## The activity log
+
+Every add, value change, note or type change, delete and sync is appended to `config/credentials_activity.jsonl`, one JSON object per line. Like the metadata file it **never holds values**, so commit it, and your team shares the history.
+
+```json
+{"at":"2026-12-11T09:14:02Z","env":"default","event":"updated","key":"stripe.secret_key","by":"Priya Raman","stale":"error"}
+```
+
+- **Events:** `added`, `updated` (the value changed; `stale` is set when the key was flagged, i.e. it was a rotation), `edited` (only the note or type changed; `changed` lists which), `deleted`, `synced` (with `keys`).
+- **The Activity page** (`/credentials/<file>/activity`, or the **Activity** switch) shows each credentials file's timeline, newest first. Click a person or a key to filter by them. The **History** button on a secret opens its own timeline.
+- **Merging:** the generator adds `config/credentials_activity.jsonl merge=union` to `.gitattributes`. Lines are only ever appended, so when two branches both add events, git keeps both instead of reporting a conflict. The page sorts by time, so the order of lines doesn't matter.
+- **History starts when you start using the UI.** Changes made with `bin/rails credentials:edit` aren't logged. Use **Sync** to start tracking those secrets.
+- A deleted secret's entry in the metadata file is removed, but its events stay in the log.
+
 ## Limitations
 
-- **No delete or rename yet.** Use `bin/rails credentials:edit`. The same goes for lists holding anything other than text (e.g. `ports: [80, 443]`), so numbers are never silently turned into strings.
+- **No rename yet**, and groups are deleted one secret at a time. Lists holding anything other than text (e.g. `ports: [80, 443]`) can be deleted but not edited, so numbers are never silently turned into strings. Use `bin/rails credentials:edit` for those.
+- **Anyone can be anyone.** Names in the history come from `git config user.name` (or your `current_user` setting), which each developer sets themselves. Treat the history as a record, not proof. Your pull request review is what enforces who may change what.
 - **Inline YAML parents.** If a parent key is written inline (`aws: {a: 1}`), or an edited value is an anchor used elsewhere, the whole file is rewritten instead of edited in place. Comments in that file are then lost, and the UI tells you.
 - **Comments on list items.** Editing a hyphen list rewrites its item lines, so a comment at the end of an item line is dropped. Comments above and below the list are kept.
 - **Keys containing dots.** A key such as `"api.v1": x` can't be told apart from `api: { v1: x }`, so it can't be revealed or edited.
@@ -128,10 +147,10 @@ stale_after_days:
 
 ## Roadmap
 
-1. **Stale and expiry reminders:** `expires_at` and `rotate_every` per secret, a filter for stale or expiring secrets, a `rake rails_credentials_web:check` task for CI, and a boot-time warning in development.
-2. **Change requests:** a dev proposes changes in a request (stored as `config/rails_credentials_web/requests/*.yml`, with proposed values encrypted with the same key). A second dev reviews a masked diff per environment and approves it, and only then is it applied. Authors can't approve their own requests.
-3. Delete and rename, with history in the metadata file.
-4. A compare view across environments (which keys are missing in production).
+1. **Change requests through pull requests:** a developer proposes adds, changes and deletes as an encrypted request file (`config/credentials_requests/*.yml.enc`) and opens a PR. A reviewer with the key sees a masked diff in the UI and approves it, which applies the change and records who approved it in the activity log. Proposals never touch `credentials.yml.enc`, so they don't conflict with each other. Optionally, approval can be required for chosen environments, and authors can't approve their own requests (pair this with `CODEOWNERS` for real enforcement).
+2. **A CI check:** a `rake rails_credentials_web:check` task that fails on overdue keys or pending requests.
+3. **More reminders:** `expires_at` and `rotate_every` per secret, and a filter for stale or expiring secrets.
+4. Rename, and a compare view across environments (which keys are missing in production).
 
 ## Development
 

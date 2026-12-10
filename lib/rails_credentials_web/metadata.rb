@@ -103,6 +103,14 @@ module RailsCredentialsWeb
       pending.map(&:key)
     end
 
+    # The secret is gone; its history stays in the activity log.
+    def record_deleted(env, key)
+      return unless data[env.to_s]&.key?(key.to_s)
+      data[env.to_s].delete(key.to_s)
+      data.delete(env.to_s) if data[env.to_s].empty?
+      save!
+    end
+
     private
 
     def store(env, key, entry)

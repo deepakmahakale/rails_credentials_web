@@ -70,14 +70,21 @@ module RailsCredentialsWeb
     # Returns true if the file had to be fully rewritten (which drops YAML comments).
     def add(key, value)
       segments = validate_new_key!(key)
-      write!(segments, value, insert_as_text(segments, value))
+      write!(insert_as_text(segments, value), with_value(segments, value)) { |text| written_correctly?(text, segments, value) }
     end
 
     # Changes the value of an existing secret.
     # Returns true if the file had to be fully rewritten (which drops YAML comments).
     def update(key, value)
       segments = validate_existing_key!(key)
-      write!(segments, value, replace_as_text(segments, value))
+      write!(replace_as_text(segments, value), with_value(segments, value)) { |text| written_correctly?(text, segments, value) }
+    end
+
+    # Removes a secret, and any parent keys it leaves empty.
+    # Returns true if the file had to be fully rewritten (which drops YAML comments).
+    def delete(key)
+      segments = validate_deletable_key!(key)
+      write!(delete_as_text(segments), without(segments)) { |text| deleted_correctly?(text, segments) }
     end
 
     private
@@ -109,24 +116,26 @@ module RailsCredentialsWeb
     end
 
     # Writes the first candidate (an in-place text edit, so comments and layout
-    # survive) that re-parses to exactly the intended change; otherwise re-dumps
-    # the whole file. Every candidate is checked before anything is written.
-    def write!(segments, value, candidates)
+    # survive) that the block accepts as exactly the intended change; otherwise
+    # dumps `fallback`, the changed data, as a whole new file. Every candidate is
+    # checked before anything is written.
+    def write!(candidates, fallback, &correct)
       rewritten = false
-      new_raw   = Array(candidates).find { |text| written_correctly?(text, segments, value) }
+      new_raw   = Array(candidates).find(&correct)
 
       unless new_raw
-        merged = data.deep_dup
-        deep_set(merged, segments, value)
-        new_raw   = dump(merged)
+        new_raw   = dump(fallback)
         rewritten = raw.to_s.match?(/^\s*#/)
-        raise Error, "Couldn't serialize the secret safely; nothing was written." unless written_correctly?(new_raw, segments, value)
+        raise Error, "Couldn't write the change safely; nothing was written." unless correct.(new_raw)
       end
 
       encrypted.write(new_raw)
       reset!
       rewritten
     end
+
+    def with_value(segments, value) = data.deep_dup.tap { |copy| deep_set(copy, segments, value) }
+    def without(segments)           = data.deep_dup.tap { |copy| deep_delete(copy, segments) }
 
     def reset!
       @raw = @data = nil
@@ -168,21 +177,9 @@ module RailsCredentialsWeb
     # Returns nil when the layout is too unusual to edit safely.
     def replace_as_text(segments, value)
       lines = text_lines
-      *parents, leaf = segments
-      from, to, = block_for(lines, parents)
-      return nil unless from
-
-      leaf_indent = child_indent(lines, from, to)
-      return nil unless leaf_indent
-      i = (from...to).find { |n| lines[n].match?(key_line(leaf, leaf_indent, "(?:[ \\t]|\\n)")) }
+      i, value_end, leaf_indent = leaf_span(lines, segments)
       return nil unless i
-
-      # The value runs until the next line at the key's indent or less, except that
-      # `- item` lines may sit at the key's own indent (`key:\n- a`).
-      value_end = ((i + 1)...to).find do |n|
-        content_line?(lines[n]) && indent_of(lines[n]) <= leaf_indent && !(indent_of(lines[n]) == leaf_indent && list_item?(lines[n]))
-      end || to
-      value_end -= 1 while value_end > i + 1 && !content_line?(lines[value_end - 1]) # keep trailing blanks/comments
+      leaf = segments.last
 
       # Keep the key exactly as written (`:key:`, `"key":`) and only swap what follows it.
       key_text = lines[i][key_line(leaf, leaf_indent, "")]
@@ -203,6 +200,45 @@ module RailsCredentialsWeb
       candidates = []
       candidates << (lines[0...i] + [first.chomp + comment + "\n"] + lines[value_end..]).join if comment
       candidates << (lines[0...i] + snippet + lines[value_end..]).join
+    end
+
+    # Removes the leaf's lines, then any parent key whose block is left empty,
+    # deepest first. Comments and blank lines around them stay.
+    def delete_as_text(segments)
+      lines = text_lines
+      i, value_end, = leaf_span(lines, segments)
+      return nil unless i
+
+      lines.slice!(i...value_end)
+      (segments.size - 1).downto(1) do |depth|
+        from, to, = block_for(lines, segments.first(depth))
+        return nil unless from
+        break if (from...to).any? { |n| content_line?(lines[n]) }
+        lines.delete_at(from - 1)
+      end
+      lines.join
+    end
+
+    # [first line, line after the value, indent] of an existing leaf: the key line
+    # plus any block-scalar, continuation or `- item` lines under it. Nil when the
+    # layout is too unusual to edit as text.
+    def leaf_span(lines, segments)
+      *parents, leaf = segments
+      from, to, = block_for(lines, parents)
+      return nil unless from
+
+      leaf_indent = child_indent(lines, from, to)
+      return nil unless leaf_indent
+      i = (from...to).find { |n| lines[n].match?(key_line(leaf, leaf_indent, "(?:[ \\t]|\\n)")) }
+      return nil unless i
+
+      # The value runs until the next line at the key's indent or less, except that
+      # `- item` lines may sit at the key's own indent (`key:\n- a`).
+      value_end = ((i + 1)...to).find do |n|
+        content_line?(lines[n]) && indent_of(lines[n]) <= leaf_indent && !(indent_of(lines[n]) == leaf_indent && list_item?(lines[n]))
+      end || to
+      value_end -= 1 while value_end > i + 1 && !content_line?(lines[value_end - 1]) # keep trailing blanks/comments
+      [i, value_end, leaf_indent]
     end
 
     # Walks down a chain of block-style parent keys. Returns the line range holding
@@ -281,6 +317,18 @@ module RailsCredentialsWeb
       false
     end
 
+    # The key is gone and every other secret is untouched (parents the delete
+    # emptied disappear too, since only leaves are compared).
+    def deleted_correctly?(text, segments)
+      parsed = parse(text) || {}
+      return false unless parsed.is_a?(Hash) && !present_at?(parsed, segments)
+
+      gone = segments.join(".")
+      flatten(parsed).to_h == flatten(data).reject { |k, _| k == gone }.to_h
+    rescue Psych::Exception
+      false
+    end
+
     def validate_new_key!(key)
       segments = key.to_s.strip.split(".", -1)
       if segments.empty? || segments.any? { |s| !s.match?(KEY_SEGMENT) }
@@ -310,6 +358,13 @@ module RailsCredentialsWeb
       segments
     end
 
+    def validate_deletable_key!(key)
+      segments = key.to_s.strip.split(".", -1)
+      raise KeyError, key unless segments.any? && present_at?(data, segments)
+      raise InvalidSecret, "#{key} is a group of keys. Delete its secrets one by one." if dig(data, segments).is_a?(Hash) && dig(data, segments).any?
+      segments
+    end
+
     # Keys may be strings or symbols in hand-written YAML; respect whichever is there.
     def key?(hash, seg)   = hash.is_a?(Hash) && (hash.key?(seg) || hash.key?(seg.to_sym))
     def fetch(hash, seg)  = hash.key?(seg) ? hash[seg] : hash[seg.to_sym]
@@ -335,6 +390,17 @@ module RailsCredentialsWeb
         h[k]
       end
       node[real_key(node, leaf)] = value
+    end
+
+    # Removes the leaf, then each parent hash the removal left empty.
+    def deep_delete(hash, segments)
+      *parents, leaf = segments
+      nodes = parents.inject([hash]) { |chain, seg| chain << fetch(chain.last, seg) }
+      nodes.last.delete(real_key(nodes.last, leaf))
+      parents.each_index.reverse_each do |depth|
+        break unless nodes[depth + 1].empty?
+        nodes[depth].delete(real_key(nodes[depth], parents[depth]))
+      end
     end
 
     def flatten(hash, prefix = nil)

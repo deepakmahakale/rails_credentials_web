@@ -281,4 +281,59 @@ class EnvironmentTest < ActiveSupport::TestCase
     assert_equal %w[example.com example.org], secrets["employee_email_domains"].value
     assert_equal "list", secrets["ironclad.scopes"].type
   end
+
+  # --- deleting --------------------------------------------------------------
+
+  # Writes `yaml`, deletes `key`, and returns [new file text, rewritten?].
+  def remove(yaml, key)
+    write_credentials(yaml)
+    rewritten = environment.delete(key)
+    [read_credentials, rewritten]
+  end
+
+  test "delete a top-level key keeps everything else, comments included" do
+    text, rewritten = remove(BASE, "secret_key_base")
+    refute rewritten
+    assert_equal BASE.sub("secret_key_base: abc\n", ""), text
+  end
+
+  test "delete a nested key next to its siblings" do
+    assert_equal BASE.sub("  access_key_id: AK\n", ""), remove(BASE, "aws.access_key_id").first
+  end
+
+  test "delete the last key in a block removes the parent it leaves empty" do
+    text, = remove(BASE, "stripe.test.key")
+    assert_equal BASE.sub("  test:\n    key: sk_test # inline\n", ""), text
+
+    text, = remove("a:\n  b:\n    c: 1\nz: 2\n", "a.b.c")
+    assert_equal "z: 2\n", text
+  end
+
+  test "delete a block scalar and both list styles" do
+    assert_equal BASE.sub("private_key: |\n  -----BEGIN-----\n  xyz\n  -----END-----\n", ""), remove(BASE, "private_key").first
+    assert_equal LISTS.sub("employee_email_domains:\n  - example.com\n  - example.org # main one\n", ""),
+                 remove(LISTS, "employee_email_domains").first
+    assert_equal LISTS.sub("  scopes: [read, write] # keep this\n", ""), remove(LISTS, "ironclad.scopes").first
+    assert_equal LISTS.sub("  webhook_events:\n  - created\n  - signed\n", ""), remove(LISTS, "ironclad.webhook_events").first
+  end
+
+  test "delete under symbol keys and the only key in a file" do
+    assert_equal ":aws:\n  :b: 2\n", remove(":aws:\n  :a: 1\n  :b: 2\n", "aws.a").first
+    assert_equal "", remove("only: 1\n", "only").first
+  end
+
+  test "delete under an inline parent rewrites the whole file and says so" do
+    text, rewritten = remove("aws: {a: 1, b: 2}\n# keep?\n", "aws.a")
+    assert rewritten
+    assert_equal({ "aws" => { "b" => 2 } }, YAML.load(text))
+  end
+
+  test "delete refuses missing keys and groups without touching the file" do
+    write_credentials(BASE)
+    env = environment
+    assert_raises(KeyError) { env.delete("aws.nope") }
+    error = assert_raises(RailsCredentialsWeb::InvalidSecret) { env.delete("aws") }
+    assert_match(/group of keys/, error.message)
+    assert_equal BASE, read_credentials
+  end
 end

@@ -8,6 +8,7 @@ require "rails_credentials_web/configuration"
 require "rails_credentials_web/secret"
 require "rails_credentials_web/environment"
 require "rails_credentials_web/metadata"
+require "rails_credentials_web/activity"
 require "rails_credentials_web/engine"
 
 module RailsCredentialsWeb
