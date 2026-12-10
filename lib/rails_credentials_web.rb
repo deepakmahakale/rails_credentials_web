@@ -1,5 +1,6 @@
 module RailsCredentialsWeb
   class Error < StandardError; end
+  class InvalidSecret < Error; end # bad input from the form; shown to the user, never a bug
 end
 
 require "rails_credentials_web/version"

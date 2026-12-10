@@ -93,30 +93,30 @@ module RailsCredentialsWeb
       raw = raw.to_s
       case type
       when "string"
-        raise ArgumentError, "Value can't be blank" if raw.empty?
+        raise InvalidSecret, "Value can't be blank" if raw.empty?
         raw
       when "multiline"
-        raise ArgumentError, "Value can't be blank" if raw.strip.empty?
+        raise InvalidSecret, "Value can't be blank" if raw.strip.empty?
         raw.gsub("\r\n", "\n")
       when "url"
         uri = URI.parse(raw.strip)
-        raise ArgumentError, "That doesn't look like a URL (it needs a scheme, e.g. postgres://)" unless uri.scheme
+        raise InvalidSecret, "That doesn't look like a URL (it needs a scheme, e.g. postgres://)" unless uri.scheme
         raw.strip
       when "number"
         str = raw.strip
         if str.match?(/\A-?\d+\z/) then Integer(str, 10)
         elsif str.match?(/\A-?\d+\.\d+\z/) then Float(str)
-        else raise ArgumentError, "Value must be a number"
+        else raise InvalidSecret, "Value must be a number"
         end
       when "boolean"
-        { "true" => true, "false" => false }.fetch(raw.strip.downcase) { raise ArgumentError, "Choose true or false" }
+        { "true" => true, "false" => false }.fetch(raw.strip.downcase) { raise InvalidSecret, "Choose true or false" }
       when "list"
         raw.gsub("\r\n", "\n").lines.map(&:strip).reject(&:empty?) # one item per line; blank lines are dropped
       else
-        raise ArgumentError, "Unknown type #{type.inspect}"
+        raise InvalidSecret, "Unknown type #{type.inspect}"
       end
     rescue URI::InvalidURIError
-      raise ArgumentError, "That doesn't look like a URL"
+      raise InvalidSecret, "That doesn't look like a URL"
     end
 
     private

@@ -8,8 +8,6 @@ module RailsCredentialsWeb
     NAME        = /[\w-]+/ # file names we list; also the route constraint for :env
     KEY_SEGMENT = /\A[A-Za-z_][A-Za-z0-9_]*\z/
 
-    class InvalidSecret < Error; end
-
     attr_reader :name, :content_path, :key_path
 
     def self.all(root = Rails.root)
@@ -31,22 +29,26 @@ module RailsCredentialsWeb
     def to_param = name
     def label    = name == "default" ? "shared" : name
 
-    def relative_path
-      content_path.relative_path_from(Rails.root).to_s
-    rescue ArgumentError
-      content_path.to_s
+    def relative_path = relative(content_path)
+
+    # Where this file's key comes from: its own key file, else RAILS_MASTER_KEY.
+    # Rails reads RAILS_MASTER_KEY first, but only for the one file it's using;
+    # every tab is open here, so a file's own key has to win.
+    def key_source
+      if key_path.exist? then relative(key_path)
+      elsif ENV["RAILS_MASTER_KEY"].present? then "RAILS_MASTER_KEY"
+      end
     end
 
-    def locked?
-      encrypted.key.nil?
-    end
+    def locked? = key_source.nil?
 
     # Why the file can't be read, or nil if it can.
     def problem
       return "No key found. Add #{key_path.basename} or set RAILS_MASTER_KEY." if locked?
       data
       nil
-    rescue ActiveSupport::MessageEncryptor::InvalidMessage
+    rescue ActiveSupport::MessageEncryptor::InvalidMessage, ActiveSupport::EncryptedFile::InvalidKeyLengthError,
+           ArgumentError # OpenSSL's "key must be 16 bytes"
       "The key doesn't decrypt this file (wrong key?)."
     rescue Psych::SyntaxError => e
       "The decrypted file isn't valid YAML: #{e.message}"
@@ -84,9 +86,15 @@ module RailsCredentialsWeb
       @encrypted ||= ActiveSupport::EncryptedConfiguration.new(
         config_path: content_path,
         key_path: key_path,
-        env_key: "RAILS_MASTER_KEY",
+        env_key: key_path.exist? ? "" : "RAILS_MASTER_KEY", # ENV[""] is always nil, so the key file is used
         raise_if_missing_key: false
       )
+    end
+
+    def relative(path)
+      path.relative_path_from(Rails.root).to_s
+    rescue ArgumentError
+      path.to_s
     end
 
     def raw

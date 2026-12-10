@@ -104,11 +104,11 @@ class SecretTest < ActiveSupport::TestCase
 
   test "coerce rejects bad input" do
     coerce = RailsCredentialsWeb::Secret.method(:coerce)
-    assert_raises(ArgumentError) { coerce.("", "string") }
-    assert_raises(ArgumentError) { coerce.("  ", "multiline") }
-    assert_raises(ArgumentError) { coerce.("not a url", "url") }
-    assert_raises(ArgumentError) { coerce.("12abc", "number") }
-    assert_raises(ArgumentError) { coerce.("yes", "boolean") }
-    assert_raises(ArgumentError) { coerce.("x", "nope") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { coerce.("", "string") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { coerce.("  ", "multiline") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { coerce.("not a url", "url") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { coerce.("12abc", "number") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { coerce.("yes", "boolean") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { coerce.("x", "nope") }
   end
 end

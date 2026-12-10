@@ -48,6 +48,23 @@ class EnvironmentTest < ActiveSupport::TestCase
     write_credentials("a: 1\n", "staging")
     APP_ROOT.join("config/credentials/staging.key").write(ActiveSupport::EncryptedConfiguration.generate_key)
     assert_match(/doesn't decrypt/, environment("staging").problem)
+
+    APP_ROOT.join("config/credentials/staging.key").write("too-short")
+    assert_match(/doesn't decrypt/, environment("staging").problem)
+  end
+
+  test "each file opens with its own key file, even when RAILS_MASTER_KEY is set" do
+    write_credentials("a: 1\n")
+    write_credentials("b: 2\n", "production")
+    ENV["RAILS_MASTER_KEY"] = APP_ROOT.join("config/master.key").read # the shared file's key
+    assert_nil environment("production").problem
+    assert_equal "config/credentials/production.key", environment("production").key_source
+
+    APP_ROOT.join("config/master.key").delete # no key file: fall back to RAILS_MASTER_KEY, as Rails does
+    assert_nil environment.problem
+    assert_equal "RAILS_MASTER_KEY", environment.key_source
+  ensure
+    ENV.delete("RAILS_MASTER_KEY")
   end
 
   test "flattens nested keys to dotted paths" do
@@ -121,10 +138,10 @@ class EnvironmentTest < ActiveSupport::TestCase
   test "add refuses existing keys, bad names and nesting under a value" do
     write_credentials(BASE)
     env = environment
-    assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.add("aws.access_key_id", "x") }
-    assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.add("aws..x", "x") }
-    assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.add("1abc", "x") }
-    error = assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.add("secret_key_base.child", "x") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { env.add("aws.access_key_id", "x") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { env.add("aws..x", "x") }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { env.add("1abc", "x") }
+    error = assert_raises(RailsCredentialsWeb::InvalidSecret) { env.add("secret_key_base.child", "x") }
     assert_match(/already holds a value/, error.message)
     assert_equal BASE, read_credentials
   end
@@ -192,8 +209,8 @@ class EnvironmentTest < ActiveSupport::TestCase
     write_credentials(BASE + "ports:\n  - 80\n")
     env = environment
     assert_raises(KeyError) { env.update("aws.nope", "x") }
-    assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.update("aws", "x") }
-    error = assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.update("ports", ["81"]) }
+    assert_raises(RailsCredentialsWeb::InvalidSecret) { env.update("aws", "x") }
+    error = assert_raises(RailsCredentialsWeb::InvalidSecret) { env.update("ports", ["81"]) }
     assert_match(/non-text items/, error.message)
     assert_equal BASE + "ports:\n  - 80\n", read_credentials
   end

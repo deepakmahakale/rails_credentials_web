@@ -23,7 +23,8 @@ module RailsCredentialsWeb
       # stale_after_days: secrets whose value hasn't changed for more than this
       # many days are highlighted (warning: "Rotate soon", error: "Rotate now").
       # Keys listed under ignore are never flagged; `*` matches anything,
-      # e.g. active_record_encryption.*. Edit freely.
+      # e.g. active_record_encryption.*. Edit the values freely; comments you add
+      # to this file are not kept.
     TXT
 
     # Top-level settings section; every other top-level key is a credentials file.

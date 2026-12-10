@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- **DNS rebinding:** if the app turns off Rails' host check (`config.hosts.clear`), the default `authorize` rule now also requires a `localhost` or loopback `Host` header. Before, a malicious web page could reach the UI through a rebound domain and read secrets. Upgrade if your development config clears `config.hosts`.
+- **Logs:** submitted values (`secret.value`) are now filtered from logs even when the app has no parameter filters of its own. Apps with Rails' default filters (which include `:secret`) were not affected.
+- **YAML in list items:** items typed into a list are no longer parsed with `YAML.unsafe_load`, so a tag such as `!ruby/class Some::Name` can't make Ruby load a class.
+
+### Fixed
+
+- With `RAILS_MASTER_KEY` set, every file was opened with it, so other files (e.g. production) reported "The key doesn't decrypt this file" even when their own key file was present. Each file now uses its own key file and falls back to `RAILS_MASTER_KEY` only when that file is missing. The page shows which key was used.
+- A key file of the wrong length crashed the page with a 500 error. It now shows "The key doesn't decrypt this file".
+- Credentials files whose names the routes can't serve (e.g. `staging.eu.yml.enc`) showed a tab that led to a 404. They are no longer listed.
+- Notes are trimmed the same way when a secret is added and when it's edited.
+
+### Changed
+
+- Invalid form input raises `RailsCredentialsWeb::InvalidSecret`, replacing `RailsCredentialsWeb::Environment::InvalidSecret` and the `ArgumentError` from `Secret.coerce`. Other errors are no longer shown as form errors, so bugs fail loudly instead.
+- Revealing a key that doesn't exist returns an empty 404 instead of a JSON body.
+- README: screenshot, configuration table, supported value types, and more precise limitations.
+
 ## 0.1.0
 
 First release.

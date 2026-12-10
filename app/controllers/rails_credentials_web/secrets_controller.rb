@@ -24,7 +24,7 @@ module RailsCredentialsWeb
       rewritten = @environment.add(key, value)
       metadata.record_created(@environment.name, key, type: type, note: note, by: current_credentials_user)
       redirect_to environment_path(@environment, added: key), notice: saved_notice("Added #{key} to", rewritten)
-    rescue ArgumentError, Environment::InvalidSecret => e
+    rescue InvalidSecret => e
       render_form e
     end
 
@@ -37,7 +37,7 @@ module RailsCredentialsWeb
       redirect_to environment_path(@environment, changed: key), notice: notice
     rescue KeyError
       redirect_to environment_path(@environment), alert: "#{key} no longer exists in #{@environment.relative_path}."
-    rescue ArgumentError, Environment::InvalidSecret => e
+    rescue InvalidSecret => e
       render_form e, mode: "edit"
     end
 
