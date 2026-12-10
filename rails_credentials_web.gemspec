@@ -3,7 +3,7 @@ require_relative "lib/rails_credentials_web/version"
 Gem::Specification.new do |spec|
   spec.name        = "rails_credentials_web"
   spec.version     = RailsCredentialsWeb::VERSION
-  spec.authors     = ["Your Name"]
+  spec.authors     = ["Deepak Mahakale"]
   spec.summary     = "A web UI for Rails encrypted credentials."
   spec.description = "Mountable Rails engine that lists, reveals, adds and edits secrets in config/credentials*.yml.enc, " \
                      "with non-secret metadata (types, notes, timestamps) kept alongside for staleness tracking and change requests."

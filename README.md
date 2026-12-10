@@ -12,8 +12,10 @@ A web UI for Rails encrypted credentials. Mount it in your app, open `/credentia
 
 ```ruby
 # Gemfile
-gem "rails_credentials_web", path: "vendor/rails_credentials_web" # or git: / rubygems once published
+gem "rails_credentials_web", group: :development
 ```
+
+It only runs in development, so it doesn't need to be in production. The mount line below only refers to it in development, so leaving the gem out of other environments is safe.
 
 ```sh
 bundle install
@@ -77,4 +79,14 @@ It writes this section with the defaults above the first time it saves the file.
 - You can add and edit, but not delete or rename; use `bin/rails credentials:edit` for that. Lists (`hosts: [a, b]`) can't be edited in the UI either.
 - If a parent key uses inline YAML (`aws: {a: 1}`), or an edited value is an anchor that's aliased elsewhere, the file is rewritten instead of edited in place. When that happens, comments are lost and the UI tells you.
 - Needs a session/flash, so it won't work in API-only apps unless you add the cookie/session middleware.
-- Tested on Rails 6.1 and written for 7.x/8.x (Ruby 3.0+).
+- Tested on Rails 8.1 with Ruby 4.0. Older Rails versions may work but aren't tested yet.
+- Two people saving at the same moment isn't guarded against (it's a local development tool); the last save wins.
+
+## Development
+
+```sh
+bundle install
+bundle exec rake test
+```
+
+The tests boot a small Rails app in a temp folder and drive the UI end to end, including CSRF, staleness and the YAML editing cases.
