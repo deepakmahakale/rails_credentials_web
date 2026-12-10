@@ -75,10 +75,37 @@ class SecretsControllerTest < ActionDispatch::IntegrationTest
     refute_includes response.body, "<b>rotate</b>"
   end
 
-  test "lists get no edit button" do
+  test "lists of text get an edit button and a List label; other lists don't" do
+    write_credentials(SHARED + "ports:\n  - 80\n")
     get "/credentials"
     assert_select %(.cs-row[data-key="aws.access_key"] [data-action="edit"]), 1
-    assert_select %(.cs-row[data-key="hosts"] [data-action="edit"]), 0
+    assert_select %(.cs-row[data-key="hosts"] [data-action="edit"]), 1
+    assert_select %(.cs-row[data-key="hosts"][data-type="list"] .cs-type), text: "List"
+    assert_select %(.cs-row[data-key="ports"] [data-action="edit"]), 0
+  end
+
+  test "reveal shows a list one item per line" do
+    write_credentials("domains:\n  - a.com\n  - b.com\n")
+    get "/credentials/default/reveal", params: { key: "domains" }
+    assert_equal "a.com\nb.com", response.parsed_body["value"]
+  end
+
+  test "add and edit a list from one-item-per-line input" do
+    post "/credentials/default", params: { secret: { key: "domains", type: "list", value: "a.com\r\nb.com\r\n" } }
+    assert_redirected_to "/credentials/default?added=domains"
+    assert_includes read_credentials, "domains:\n  - a.com\n  - b.com\n"
+
+    patch "/credentials/default", params: { secret: { key: "hosts", type: "list", value: "a\nb\n" } }
+    assert_redirected_to "/credentials/default?changed=hosts"
+    assert_includes read_credentials, "hosts:\n  - a\n  - b\n"
+    assert_equal "list", read_metadata.dig("default", "hosts", "type")
+  end
+
+  test "saving a list unchanged doesn't touch the file" do
+    patch "/credentials/default", params: { secret: { key: "hosts", type: "list", value: "a" } }
+    follow_redirect!
+    assert_select ".cs-flash", text: /value didn't change/
+    assert_equal SHARED, read_credentials
   end
 
   # --- adding ------------------------------------------------------------------------
@@ -132,10 +159,11 @@ class SecretsControllerTest < ActionDispatch::IntegrationTest
     assert_select "#secret_key[readonly]"
     assert_select ".cs-form-error", text: /must be a number/
 
-    patch "/credentials/default", params: { secret: { key: "hosts", type: "string", value: "x" } }
+    write_credentials(SHARED + "ports:\n  - 80\n")
+    patch "/credentials/default", params: { secret: { key: "ports", type: "list", value: "81" } }
     assert_response :unprocessable_entity
-    assert_select ".cs-form-error", text: /isn't a single value/
-    assert_equal SHARED, read_credentials
+    assert_select ".cs-form-error", text: /non-text items/
+    assert_equal SHARED + "ports:\n  - 80\n", read_credentials
   end
 
   test "editing a key that was removed meanwhile redirects with an alert" do

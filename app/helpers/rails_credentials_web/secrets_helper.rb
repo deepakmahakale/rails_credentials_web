@@ -5,7 +5,8 @@ module RailsCredentialsWeb
       "multiline" => "¶",
       "url"       => "://",
       "number"    => "123",
-      "boolean"   => "T/F"
+      "boolean"   => "T/F",
+      "list"      => "[ ]"
     }.freeze
 
     def type_glyph(secret)

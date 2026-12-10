@@ -8,7 +8,13 @@ Gem::Specification.new do |spec|
   spec.description = "Mountable Rails engine that lists, reveals, adds and edits secrets in config/credentials*.yml.enc, " \
                      "with non-secret metadata (types, notes, timestamps) kept alongside for staleness tracking and change requests."
   spec.license     = "MIT"
+  spec.homepage    = "https://github.com/deepakmahakale/rails_credentials_web"
   spec.required_ruby_version = ">= 3.0"
+
+  spec.metadata = {
+    "bug_tracker_uri"       => "#{spec.homepage}/issues",
+    "rubygems_mfa_required" => "true"
+  }
 
   spec.files = Dir["{app,config,lib}/**/*", "README.md", "LICENSE"]
 

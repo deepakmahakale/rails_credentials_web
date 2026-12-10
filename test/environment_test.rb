@@ -188,13 +188,80 @@ class EnvironmentTest < ActiveSupport::TestCase
     assert_equal "aws:\n  a: 1\n  b: 3\n", text
   end
 
-  test "update refuses missing keys, groups and lists without touching the file" do
-    write_credentials(BASE + "hosts:\n  - a\n")
+  test "update refuses missing keys, groups and lists of non-text items without touching the file" do
+    write_credentials(BASE + "ports:\n  - 80\n")
     env = environment
     assert_raises(KeyError) { env.update("aws.nope", "x") }
     assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.update("aws", "x") }
-    error = assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.update("hosts", "x") }
-    assert_match(/holds a list/, error.message)
-    assert_equal BASE + "hosts:\n  - a\n", read_credentials
+    error = assert_raises(RailsCredentialsWeb::Environment::InvalidSecret) { env.update("ports", ["81"]) }
+    assert_match(/non-text items/, error.message)
+    assert_equal BASE + "ports:\n  - 80\n", read_credentials
+  end
+
+  # --- lists -----------------------------------------------------------------
+
+  LISTS = <<~YAML
+    # domains we accept
+    employee_email_domains:
+      - example.com
+      - example.org # main one
+    ironclad:
+      scopes: [read, write] # keep this
+      webhook_events:
+      - created
+      - signed
+    last: 1
+  YAML
+
+  test "update a hyphen list keeps its indentation and the comments around it" do
+    text, rewritten = change(LISTS, :update, "employee_email_domains", %w[example.com example.net corp.test])
+    refute rewritten
+    assert_equal LISTS.sub("  - example.com\n  - example.org # main one\n", "  - example.com\n  - example.net\n  - corp.test\n"), text
+  end
+
+  test "update a hyphen list whose dashes line up with the key" do
+    text, = change(LISTS, :update, "ironclad.webhook_events", %w[created signed voided])
+    assert_equal LISTS.sub("  - signed\n", "  - signed\n  - voided\n"), text
+  end
+
+  test "update an inline [a, b] list keeps it inline with its comment" do
+    text, = change(LISTS, :update, "ironclad.scopes", %w[read write admin])
+    assert_equal LISTS.sub("[read, write] # keep this", "[read, write, admin] # keep this"), text
+  end
+
+  test "an inline list quotes only the items that need it" do
+    items = ["plain", "a, b", "yes", "123", "x # y", "it's", " padded"]
+    text, = change(LISTS, :update, "ironclad.scopes", items)
+    assert_includes text, %(scopes: [plain, "a, b", "yes", "123", "x # y", "it's", " padded"] # keep this\n)
+    assert_equal items, YAML.load(text)["ironclad"]["scopes"]
+  end
+
+  test "update to an empty list" do
+    text, = change(LISTS, :update, "employee_email_domains", [])
+    assert_equal [], YAML.load(text)["employee_email_domains"]
+    assert_includes text, "employee_email_domains: []\nironclad:\n"
+  end
+
+  test "change a list to a string and a string to a list" do
+    text, = change(LISTS, :update, "ironclad.webhook_events", "all")
+    assert_equal LISTS.sub("  webhook_events:\n  - created\n  - signed\n", "  webhook_events: all\n"), text
+
+    text, = change(LISTS, :update, "last", %w[a b])
+    assert text.end_with?("last:\n  - a\n  - b\n")
+  end
+
+  test "add a list uses indented hyphens" do
+    text, = change(LISTS, :add, "tradespace.account_ids", %w[acc_1 acc_2])
+    assert text.end_with?("last: 1\ntradespace:\n  account_ids:\n    - acc_1\n    - acc_2\n")
+
+    text, = change(LISTS, :add, "ironclad.regions", %w[us eu])
+    assert_includes text, "  - signed\n  regions:\n    - us\n    - eu\nlast: 1\n"
+  end
+
+  test "lists show in the listing as one secret each" do
+    write_credentials(LISTS)
+    secrets = environment.secrets(metadata).to_h { |s| [s.key, s] }
+    assert_equal %w[example.com example.org], secrets["employee_email_domains"].value
+    assert_equal "list", secrets["ironclad.scopes"].type
   end
 end

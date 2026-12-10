@@ -151,7 +151,9 @@ module RailsCredentialsWeb
       remaining = segments.drop(existing.size)
       nested    = remaining.reverse.inject(value) { |acc, seg| { seg => acc } }
       body_indent = existing.empty? ? 0 : (child_indent(lines, from, to) || parent_indent + 2)
-      snippet = indented(dump(nested), body_indent)
+      yaml = dump(nested)
+      yaml = yaml.gsub(/^( *)- /, '\1  - ') if value.is_a?(Array) # `key:\n  - item`, the usual hand-written style
+      snippet = indented(yaml, body_indent)
 
       last_content = (from...to).select { |n| content_line?(lines[n]) }.max
       at = existing.empty? ? lines.size : (last_content ? last_content + 1 : from)
@@ -172,14 +174,26 @@ module RailsCredentialsWeb
       i = (from...to).find { |n| lines[n].match?(key_line(leaf, leaf_indent, "(?:[ \\t]|\\n)")) }
       return nil unless i
 
-      value_end = ((i + 1)...to).find { |n| content_line?(lines[n]) && indent_of(lines[n]) <= leaf_indent } || to
+      # The value runs until the next line at the key's indent or less, except that
+      # `- item` lines may sit at the key's own indent (`key:\n- a`).
+      value_end = ((i + 1)...to).find do |n|
+        content_line?(lines[n]) && indent_of(lines[n]) <= leaf_indent && !(indent_of(lines[n]) == leaf_indent && list_item?(lines[n]))
+      end || to
       value_end -= 1 while value_end > i + 1 && !content_line?(lines[value_end - 1]) # keep trailing blanks/comments
 
       # Keep the key exactly as written (`:key:`, `"key":`) and only swap what follows it.
       key_text = lines[i][key_line(leaf, leaf_indent, "")]
-      first, *rest = dump({ leaf => value }).lines
-      first = key_text + first.sub(/\A(?:"[^"]*"|'[^']*'|[^:\s]+):/, "")
-      snippet = [first, *indented(rest.join, leaf_indent)]
+      if value.is_a?(Array) && lines[i][key_text.size..].lstrip.start_with?("[")
+        # A list written as `[a, b]` stays on one line.
+        first, rest = "#{key_text} #{flow_list(value)}\n", []
+      else
+        first, *rest = dump({ leaf => value }).lines
+        first = key_text + first.sub(/\A(?:"[^"]*"|'[^']*'|[^:\s]+):/, "")
+      end
+      # A `- item` list keeps the dash indent it already had (indented or level with the key).
+      dash_indent = ((i + 1)...value_end).map { |n| lines[n] }.find { |l| list_item?(l) }&.then { |l| indent_of(l) }
+      rest_indent = value.is_a?(Array) ? (dash_indent || leaf_indent + 2) : leaf_indent
+      snippet = [first, *indented(rest.join, rest_indent)]
 
       # A one-line value keeps the line's inline comment.
       comment = inline_comment(lines[i], dig(data, segments)) if rest.empty?
@@ -227,7 +241,21 @@ module RailsCredentialsWeb
       /\A {#{indent}}(?::?#{s}|"#{s}"|'#{s}'):#{rest}/
     end
 
-    def content_line?(line) = line.strip != "" && !line.lstrip.start_with?("#") && line.strip != "---"
+    def list_item?(line) = line.lstrip.match?(/\A-(?:[ \t]|$)/)
+
+    # `[a, b]`, leaving each item unquoted where YAML reads it back as the same
+    # text, and quoting the rest (`"a, b"`, `"yes"`, `"123"`).
+    def flow_list(items)
+      "[" + items.map { |item| flow_scalar(item) }.join(", ") + "]"
+    end
+
+    def flow_scalar(item)
+      plain = !item.match?(/[,\[\]{}#"']/) && item == item.strip && !item.empty? &&
+              (parse("[#{item}]") rescue nil) == [item]
+      plain ? item : item.to_json
+    end
+
+    def content_line?(line) =line.strip != "" && !line.lstrip.start_with?("#") && line.strip != "---"
     def indent_of(line)     = line[/\A */].size
     def child_indent(lines, from, to) = lines[from...to].find { |l| content_line?(l) }&.then { |l| indent_of(l) }
     def indented(yaml, indent)        = yaml.lines.map { |l| l.strip.empty? ? l : (" " * indent) + l }
@@ -276,7 +304,8 @@ module RailsCredentialsWeb
 
       case dig(data, segments)
       when Hash  then raise InvalidSecret, "#{key} is a group of keys, not a value."
-      when Array then raise InvalidSecret, "#{key} holds a list. Edit it with bin/rails credentials:edit."
+      when ->(v) { v.is_a?(Array) && !v.all?(String) }
+        raise InvalidSecret, "#{key} is a list with non-text items. Edit it with bin/rails credentials:edit."
       end
       segments
     end

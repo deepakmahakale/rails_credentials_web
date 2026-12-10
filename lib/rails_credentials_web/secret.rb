@@ -10,7 +10,8 @@ module RailsCredentialsWeb
       "multiline" => "Multiline",
       "url"       => "URL",
       "number"    => "Number",
-      "boolean"   => "Boolean"
+      "boolean"   => "Boolean",
+      "list"      => "List"
     }.freeze
 
     attr_reader :key, :meta
@@ -31,9 +32,12 @@ module RailsCredentialsWeb
     def namespace = segments[0...-1].join(".")
     def note      = meta["note"].presence
 
+    # The stored type, unless it no longer fits the value: a list is always "list"
+    # (older versions recorded lists as "string"), and "list" on a non-list is ignored.
     def type
+      return "list" if @value.is_a?(Array)
       t = meta["type"]
-      TYPES.key?(t) ? t : self.class.infer_type(@value)
+      TYPES.key?(t) && t != "list" ? t : self.class.infer_type(@value)
     end
 
     def type_label = TYPES.fetch(type, type.to_s.capitalize)
@@ -46,8 +50,10 @@ module RailsCredentialsWeb
     # Picked up by "Sync" rather than changed here, so updated_at is only when tracking began.
     def synced?    = meta["synced_at"].present?
 
-    # Lists and nested groups stay with bin/rails credentials:edit.
-    def editable?  = !@value.is_a?(Hash) && !@value.is_a?(Array)
+    # Nested groups and lists of anything but text stay with bin/rails credentials:edit.
+    def editable?  = !@value.is_a?(Hash) && (!@value.is_a?(Array) || text_list?)
+
+    def text_list? = @value.is_a?(Array) && @value.all?(String)
 
     # :error, :warning or nil, given Metadata#stale_after_days. Untracked secrets
     # have no date, so they're never flagged; nor are keys matching an ignore
@@ -61,6 +67,8 @@ module RailsCredentialsWeb
 
     # Value as it should be shown when revealed in the UI.
     def display_value
+      return @value.join("\n") if text_list? # one item per line, as the edit box takes it
+
       case @value
       when Hash, Array then JSON.pretty_generate(@value)
       when nil then ""
@@ -72,6 +80,7 @@ module RailsCredentialsWeb
       case value
       when Integer, Float then "number"
       when true, false then "boolean"
+      when Array then "list"
       when String
         if value.include?("\n") then "multiline"
         elsif value.match?(%r{\A[a-z][a-z0-9+.\-]*://\S+\z}i) then "url"
@@ -103,6 +112,8 @@ module RailsCredentialsWeb
         end
       when "boolean"
         { "true" => true, "false" => false }.fetch(raw.strip.downcase) { raise ArgumentError, "Choose true or false" }
+      when "list"
+        raw.gsub("\r\n", "\n").lines.map(&:strip).reject(&:empty?) # one item per line; blank lines are dropped
       else
         raise ArgumentError, "Unknown type #{type.inspect}"
       end

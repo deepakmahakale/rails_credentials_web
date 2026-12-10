@@ -53,8 +53,17 @@ class SecretTest < ActiveSupport::TestCase
     refute changed(1).synced?
     assert secret(meta: { "updated_at" => days_ago(1), "synced_at" => days_ago(1) }).synced?
     assert secret(value: "x").editable?
-    refute secret(value: ["a"]).editable?
+    assert secret(value: %w[a b]).editable?
+    assert secret(value: []).editable?
+    refute secret(value: ["a", 1]).editable?
     refute secret(value: { "a" => 1 }).editable?
+  end
+
+  test "a list is always typed list, whatever metadata says" do
+    assert_equal "list", secret(value: %w[a]).type
+    assert_equal "list", secret(value: %w[a], meta: { "type" => "string" }).type # recorded by older versions
+    assert_equal "string", secret(value: "a", meta: { "type" => "list" }).type   # changed outside the UI
+    assert_equal "List", secret(value: [1]).type_label
   end
 
   test "type comes from metadata, otherwise from the value" do
@@ -71,6 +80,13 @@ class SecretTest < ActiveSupport::TestCase
     assert_equal "", secret(value: nil).display_value
     assert_equal "3", secret(value: 3).display_value
     assert_equal %({\n  "a": 1\n}), secret(value: { "a" => 1 }).display_value
+    assert_equal "a.com\nb.com", secret(value: %w[a.com b.com]).display_value
+    assert_equal "[\n  80\n]", secret(value: [80]).display_value
+  end
+
+  test "coerce a list: one item per line, trimmed, blanks dropped" do
+    assert_equal %w[a.com b.com], RailsCredentialsWeb::Secret.coerce("a.com\r\n\n  b.com  \n", "list")
+    assert_equal [], RailsCredentialsWeb::Secret.coerce("", "list")
   end
 
   # --- form input ------------------------------------------------------------

@@ -52,7 +52,9 @@ module RailsCredentialsWeb
       end
 
       current = @environment.secret(key, metadata)
-      raise Environment::InvalidSecret, "#{key} isn't a single value, so it can't be edited here." unless current.editable?
+      unless current.editable?
+        raise Environment::InvalidSecret, "#{key} is a group of keys or a list with non-text items, so it can't be edited here."
+      end
 
       value = Secret.coerce(params[:secret][:value], type)
       # 1 == 1.0 in Ruby, but "1" vs 1 vs 1.0 are different secrets in YAML.

@@ -4,7 +4,8 @@ A web UI for Rails encrypted credentials. Mount it in your app, open `/credentia
 
 - **Every credentials file as a tab**: `config/credentials.yml.enc` (shown as "shared") plus each `config/credentials/<env>.yml.enc`. Files with no key show a lock.
 - **Masked values.** Values are never put into the page. They are fetched one at a time when you click reveal or copy, and those responses are sent with `Cache-Control: no-store`.
-- **Nested keys flattened to dotted paths** (`aws.access_key_id`), with search, types (String, Multiline, URL, Number, Boolean) and "last changed" times.
+- **Nested keys flattened to dotted paths** (`aws.access_key_id`), with search, types (String, Multiline, URL, Number, Boolean, List) and "last changed" times.
+- **Lists of text** (`domains: [a, b]` or one `- item` per line) are edited one item per line. An edit keeps the list's style: `[a, b]` stays on one line, and hyphen lists keep their indentation. New lists are written with hyphens.
 - **Add and edit secrets:** key, type, value and an optional note. Editing changes only the lines that hold that value, so comments (including the one at the end of that line), key style and layout in your YAML are kept. Every write is re-parsed and checked before it touches the encrypted file: the changed secret must read back exactly, and every other secret must be unchanged.
 - **Sync:** secrets added outside the UI (e.g. with `bin/rails credentials:edit`) show as *untracked*. The **Sync** button on a tab starts tracking all of them in that file. No values are copied.
 
@@ -76,7 +77,8 @@ It writes this section with the defaults above the first time it saves the file.
 
 ## Limitations (v0.1)
 
-- You can add and edit, but not delete or rename; use `bin/rails credentials:edit` for that. Lists (`hosts: [a, b]`) can't be edited in the UI either.
+- You can add and edit, but not delete or rename; use `bin/rails credentials:edit` for that. The same goes for lists holding anything other than text (e.g. `ports: [80, 443]`), so numbers aren't silently turned into strings.
+- Editing a hyphen list rewrites its item lines, so a comment at the end of an item line is dropped. Comments above and below the list are kept.
 - If a parent key uses inline YAML (`aws: {a: 1}`), or an edited value is an anchor that's aliased elsewhere, the file is rewritten instead of edited in place. When that happens, comments are lost and the UI tells you.
 - Needs a session/flash, so it won't work in API-only apps unless you add the cookie/session middleware.
 - Tested on Rails 8.1 with Ruby 4.0. Older Rails versions may work but aren't tested yet.
