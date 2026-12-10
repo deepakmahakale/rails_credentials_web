@@ -1,5 +1,8 @@
 # Rails Credentials Web
 
+[![Gem Version](https://badge.fury.io/rb/rails_credentials_web.svg)](https://badge.fury.io/rb/rails_credentials_web)
+[![CI](https://github.com/deepakmahakale/rails_credentials_web/actions/workflows/ci.yml/badge.svg)](https://github.com/deepakmahakale/rails_credentials_web/actions/workflows/ci.yml)
+
 A web UI for Rails encrypted credentials. Mount it in your app, open `/credentials`, and you get:
 
 - **Every credentials file as a tab**: `config/credentials.yml.enc` (shown as "shared") plus each `config/credentials/<env>.yml.enc`. Files with no key show a lock.
@@ -81,7 +84,7 @@ It writes this section with the defaults above the first time it saves the file.
 - Editing a hyphen list rewrites its item lines, so a comment at the end of an item line is dropped. Comments above and below the list are kept.
 - If a parent key uses inline YAML (`aws: {a: 1}`), or an edited value is an anchor that's aliased elsewhere, the file is rewritten instead of edited in place. When that happens, comments are lost and the UI tells you.
 - Needs a session/flash, so it won't work in API-only apps unless you add the cookie/session middleware.
-- Tested on Rails 8.1 with Ruby 4.0. Older Rails versions may work but aren't tested yet.
+- Requires Rails 7.1+ and Ruby 3.1+. CI tests Rails 7.1, 7.2, 8.0 and 8.1.
 - Two people saving at the same moment isn't guarded against (it's a local development tool); the last save wins.
 
 ## Development

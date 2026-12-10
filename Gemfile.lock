@@ -2,9 +2,9 @@ PATH
   remote: .
   specs:
     rails_credentials_web (0.1.0)
-      actionpack (>= 6.1)
-      activesupport (>= 6.1)
-      railties (>= 6.1)
+      actionpack (>= 7.1)
+      activesupport (>= 7.1)
+      railties (>= 7.1)
 
 GEM
   remote: https://rubygems.org/

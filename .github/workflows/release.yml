@@ -1,0 +1,28 @@
+# Publishes to RubyGems.org with trusted publishing (no API key stored here).
+# To release: bump RailsCredentialsWeb::VERSION, commit, then push a tag like v0.1.0.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write # lets RubyGems.org verify this workflow (trusted publishing)
+      contents: write # lets `rake release` see and push the release tag
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ruby
+          bundler-cache: true
+      - run: bundle exec rake test
+      - uses: rubygems/release-gem@v1
+        with:
+          # RubyGems.org account that owns the gem; only needed for the first push via a pending trusted publisher
+          owner: "107333"
