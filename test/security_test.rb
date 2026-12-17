@@ -13,6 +13,17 @@ class SecurityTest < ActionDispatch::IntegrationTest
     Rails.application.config.hosts.replace(previous)
   end
 
+  test "nil hosts uses the same local-only fallback as an empty list" do
+    config = Rails.application.config
+    previous = config.hosts
+    config.hosts = nil
+
+    assert RailsCredentialsWeb::Configuration.local_request?(request_for("http://localhost/credentials"))
+    refute RailsCredentialsWeb::Configuration.local_request?(request_for("http://example.org/credentials"))
+  ensure
+    config.hosts = previous
+  end
+
   test "with the host check off, only a local Host header counts as local (DNS rebinding)" do
     with_hosts([]) do
       local = RailsCredentialsWeb::Configuration.method(:local_request?)
