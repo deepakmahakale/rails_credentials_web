@@ -3,6 +3,9 @@ module RailsCredentialsWeb
     before_action :set_environments
     before_action :set_environment, except: :index
     before_action :ensure_readable, only: %i[create update destroy sync]
+    # "Propose change", or any change to a file that requires approval, becomes a
+    # change request instead of a save. Checked here, so a crafted POST can't skip it.
+    before_action :propose, only: %i[create update destroy], if: -> { params[:propose].present? || approval_required? }
 
     def index
       @environment = params[:env] ? find_environment : default_environment
@@ -71,6 +74,26 @@ module RailsCredentialsWeb
 
     private
 
+    def propose
+      op = { "create" => "add", "update" => "update", "destroy" => "delete" }.fetch(action_name)
+      change = if op == "delete"
+        { op: op, key: params.require(:key) }
+      else
+        { op: op, key: key, type: type, note: (op == "add" ? note.to_s.strip.presence : note.to_s.strip), value: value }
+      end
+      title = params[:reason].to_s.strip.presence || "#{{ "add" => "Add", "update" => "Change", "delete" => "Delete" }[op]} #{change[:key]}"
+      request = ChangeRequest.propose(@environment, [change], title: title, by: current_credentials_user)
+      activity.record(@environment.name, :proposed, key: change[:key], by: current_credentials_user, op: op, request: request.id, title: request.title)
+      redirect_to change_request_path(@environment, request.id),
+                  notice: "Change request created. Commit #{request.relative_path} and open a pull request; someone else with the key approves it here."
+    rescue InvalidSecret => e
+      return redirect_to(environment_path(@environment), alert: e.message) if op == "delete"
+      render_form e, mode: op == "add" ? "add" : "edit"
+    end
+
+    def approval_required? = RailsCredentialsWeb.config.approval_required?(@environment.name)
+    helper_method :approval_required?
+
     def key   = params.require(:secret).fetch(:key, "").strip
     def type  = params[:secret][:type].presence || "string"
     def note  = params[:secret][:note]
@@ -94,11 +117,6 @@ module RailsCredentialsWeb
       @environments.find { |e| e.content_path.to_s == active } || @environments.first
     end
 
-    def ensure_readable
-      problem = @environment.problem
-      redirect_to environment_path(@environment), alert: problem if problem
-    end
-
     def load_secrets
       @problem = @environment.problem
       @secrets = @problem ? [] : @environment.secrets(metadata).sort_by(&:key)
@@ -111,7 +129,7 @@ module RailsCredentialsWeb
     end
 
     def render_form(error, mode: "add")
-      @form = { mode: mode, key: key, type: type, note: note, value: params.dig(:secret, :value) }
+      @form = { mode: mode, key: key, type: type, note: note, value: params.dig(:secret, :value), reason: params[:reason] }
       @form_error = error.message
       load_secrets
       render :index, status: :unprocessable_entity

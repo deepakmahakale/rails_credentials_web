@@ -140,6 +140,43 @@
     .cs-log-who { font-weight: 600; }
     .cs-log-who:hover, .cs-log-key:hover code { text-decoration: underline; }
     .cs-log-key code { font-family: var(--mono); font-size: 12.5px; background: #f1f1f5; padding: 1px 6px; border-radius: 5px; }
+    .cs-log-request { color: var(--accent); font-weight: 500; }
+    .cs-log-request:hover { text-decoration: underline; }
+    .cs-log-approved, .cs-log-reason { color: var(--muted); font-size: 12.5px; }
+    .cs-log--proposed .cs-log-icon { background: var(--warn-soft); color: var(--warn); }
+    .cs-log--approved .cs-log-icon { background: var(--ok-soft); color: var(--ok); }
+    .cs-log--rejected .cs-log-icon { background: var(--danger-soft); color: var(--danger); }
+
+    /* Change requests */
+    .cs-op { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 6px; font: 600 12.5px var(--mono); white-space: nowrap; }
+    .cs-op code { font: inherit; font-weight: 500; }
+    .cs-op--add { background: var(--ok-soft); color: var(--ok); }
+    .cs-op--update { background: var(--accent-soft); color: var(--accent); }
+    .cs-op--delete { background: var(--danger-soft); color: var(--danger); }
+    .cs-status { flex: none; padding: 2px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600; }
+    .cs-status--pending { background: var(--warn-soft); color: var(--warn); }
+    .cs-status--applied { background: var(--ok-soft); color: var(--ok); }
+    .cs-status--rejected { background: #ececf1; color: var(--muted); }
+    .cs-request-title { font-weight: 600; }
+    .cs-request-title:hover { text-decoration: underline; }
+    .cs-request-by { flex: none; color: var(--muted); font-size: 12.5px; }
+    .cs-request-head { margin: 22px 0 14px; }
+    .cs-request-heading { display: flex; align-items: center; gap: 10px; }
+    .cs-request-heading h2 { margin: 0; font-size: 20px; }
+    .cs-request-meta { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+    .cs-request-meta code { font-family: var(--mono); font-size: 12px; background: #ededf2; padding: 1px 6px; border-radius: 5px; color: var(--text); }
+    .cs-changes .cs-log-row { align-items: flex-start; }
+    .cs-change-label { color: var(--faint); font-size: 12px; }
+    .cs-change-value { font: 13px var(--mono); }
+    .cs-change-value pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+    .cs-change-gone { color: var(--muted); font-style: italic; }
+    .cs-review { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 18px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+    .cs-review form { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
+    .cs-review-reject input { height: 36px; width: 260px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 8px; }
+    .cs-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+    .cs-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .cs-approval-hint { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 0 0; color: var(--warn); }
+    .cs-subnav-link .cs-count-pill { margin-left: 2px; }
     .cs-row.is-new .cs-keycell, .cs-row.is-new .cs-valcell { border-color: var(--accent); animation: cs-pulse 2.4s ease-out 1; }
     @keyframes cs-pulse { 0% { box-shadow: 0 0 0 6px var(--accent-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
 

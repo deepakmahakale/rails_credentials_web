@@ -45,5 +45,10 @@ module RailsCredentialsWeb
     def find_environment
       @environments.find { |e| e.name == params[:env] } or raise ActionController::RoutingError, "No credentials file named #{params[:env]}"
     end
+
+    def ensure_readable
+      problem = @environment.problem
+      redirect_to environment_path(@environment), alert: problem if problem
+    end
   end
 end

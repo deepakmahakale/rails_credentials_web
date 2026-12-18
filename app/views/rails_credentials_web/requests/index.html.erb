@@ -1,0 +1,25 @@
+<%= render "rails_credentials_web/secrets/header", section: :requests %>
+
+<div class="cs-toolbar">
+  <div class="cs-count">Change requests <span>(<%= @requests.count(&:pending?) %> pending)</span></div>
+</div>
+
+<% if @requests.empty? %>
+  <div class="cs-empty">
+    <h2>No change requests</h2>
+    <p>Use <strong>Propose change</strong> when adding, editing or deleting a secret. The request is saved in <code><%= RailsCredentialsWeb.config.requests_path %>/</code>: commit it and open a pull request, and someone else with the key approves it here.</p>
+  </div>
+<% else %>
+  <ol class="cs-log">
+    <% @requests.each do |request| %>
+      <li class="cs-log-row cs-request-row">
+        <%= request_status(request) %>
+        <span class="cs-log-text">
+          <%= link_to request.title, change_request_path(@environment, request.id), class: "cs-request-title" %>
+          <%= safe_join(request.changes.map { |change| change_chip(change) }, " ") %>
+        </span>
+        <span class="cs-request-by">by <strong><%= request.by %></strong>, <%= time_ago_in_words(request.at) %> ago</span>
+      </li>
+    <% end %>
+  </ol>
+<% end %>

@@ -1,5 +1,7 @@
 require "yaml"
 require "pathname"
+require "openssl"
+require "json"
 
 module RailsCredentialsWeb
   # One encrypted credentials file: config/credentials.yml.enc ("default")
@@ -87,6 +89,34 @@ module RailsCredentialsWeb
       write!(delete_as_text(segments), without(segments)) { |text| deleted_correctly?(text, segments) }
     end
 
+    # Would this change be accepted right now? Raises InvalidSecret if not; writes nothing.
+    def check!(op, key)
+      case op.to_s
+      when "add"    then validate_new_key!(key)
+      when "update" then validate_existing_key!(key)
+      when "delete" then validate_deletable_key!(key)
+      else raise InvalidSecret, "Unknown change #{op.inspect}."
+      end
+    rescue KeyError
+      raise InvalidSecret, "#{key} no longer exists in #{relative_path}."
+    end
+
+    # Values proposed in a change request are sealed with this file's own key, so
+    # only people who can open the file can read them. JSON, never Marshal: request
+    # files arrive through pull requests.
+    def seal(values) = encryptor.encrypt_and_sign(values)
+    def unseal(blob) = encryptor.decrypt_and_verify(blob)
+
+    # A fingerprint of one key's current value (or of its absence), so a change
+    # request can tell whether *its* keys changed since it was proposed. It's an
+    # HMAC with this file's own key: unlike a plain hash it can't be used to guess
+    # short values like `true` or `25`.
+    def fingerprint(key)
+      segments = key.to_s.split(".")
+      state = present_at?(data, segments) ? ["value", dig(data, segments)] : ["absent"]
+      OpenSSL::HMAC.hexdigest("SHA256", [encrypted.key].pack("H*"), JSON.generate(state))
+    end
+
     private
 
     def encrypted
@@ -96,6 +126,10 @@ module RailsCredentialsWeb
         env_key: key_path.exist? ? "" : "RAILS_MASTER_KEY", # ENV[""] is always nil, so the key file is used
         raise_if_missing_key: false
       )
+    end
+
+    def encryptor
+      ActiveSupport::MessageEncryptor.new([encrypted.key].pack("H*"), cipher: ActiveSupport::EncryptedFile::CIPHER, serializer: :json)
     end
 
     def relative(path)

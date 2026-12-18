@@ -64,23 +64,24 @@ module RailsCredentialsWeb
       levels.merge("ignore" => ignore)
     end
 
-    def record_created(env, key, type:, note:, by:)
+    # approved_by is set when the change came through an approved change request.
+    def record_created(env, key, type:, note:, by:, approved_by: nil)
       now = Time.now.utc.iso8601
       store env, key, { "type" => type, "note" => note.to_s.strip.presence, "created_at" => now,
-                        "updated_at" => now, "updated_by" => by }.compact
+                        "updated_at" => now, "updated_by" => by, "approved_by" => approved_by }.compact
       save!
     end
 
     # updated_at/updated_by track when the *value* last changed (that's what
     # staleness means), so a type- or note-only edit leaves them alone, unless
     # the secret had no history yet.
-    def record_updated(env, key, type:, note:, by:, value_changed:)
+    def record_updated(env, key, type:, note:, by:, value_changed:, approved_by: nil)
       now   = Time.now.utc.iso8601
       entry = self.for(env, key)
       entry.merge!("type" => type, "note" => note.to_s.strip.presence)
       entry["created_at"] ||= now
       if value_changed || entry["updated_at"].blank?
-        entry.merge!("updated_at" => now, "updated_by" => by, "synced_at" => nil)
+        entry.merge!("updated_at" => now, "updated_by" => by, "approved_by" => approved_by, "synced_at" => nil)
       end
       store env, key, entry.compact
       save!
@@ -109,6 +110,15 @@ module RailsCredentialsWeb
       data[env.to_s].delete(key.to_s)
       data.delete(env.to_s) if data[env.to_s].empty?
       save!
+    end
+
+    # Every tracked secret as (file name, key, entry), straight from this file:
+    # no keys needed, which is what lets the CI check run anywhere.
+    def each_secret
+      data.except(SETTINGS_KEY).each do |env, keys|
+        next unless keys.is_a?(Hash)
+        keys.each { |key, entry| yield env, key, entry if entry.is_a?(Hash) }
+      end
     end
 
     private
