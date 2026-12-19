@@ -1,0 +1,84 @@
+<%= render "rails_credentials_web/secrets/header", section: :requests %>
+<% request = @change_request %>
+
+<div class="cs-request-head">
+  <div class="cs-request-heading"><h2><%= request.title %></h2> <%= request_status(request) %></div>
+  <p class="cs-request-meta">
+    Proposed by <strong><%= request.by %></strong> <%= time_ago_in_words(request.at) %> ago · <code><%= request.relative_path %></code>
+  </p>
+  <% unless request.pending? %>
+    <p class="cs-request-meta">
+      <%= request.status.capitalize %> by <strong><%= request.reviewed_by %></strong><%= " #{time_ago_in_words(request.reviewed_at)} ago" if request.reviewed_at %><% if request.review_note %>: “<%= request.review_note %>”<% end %>
+    </p>
+  <% end %>
+</div>
+
+<% if request.pending? && @problem %>
+  <div class="cs-flash cs-flash--alert">Only someone with this file's key can review it: <%= @problem %></div>
+<% end %>
+<% if @out_of_date %>
+  <div class="cs-flash cs-flash--alert">One of these secrets changed since this was proposed. Check the changes below still make sense before applying.</div>
+<% end %>
+
+<ol class="cs-log cs-changes">
+  <% request.changes.each do |change| %>
+    <li class="cs-log-row">
+      <%= change_chip(change) %>
+      <span class="cs-log-text">
+        <% if change["op"] == "delete" %>
+          <span class="cs-change-gone">Will be removed</span>
+        <% elsif request.pending? && !@problem %>
+          <% if change["op"] == "update" %>
+            <span class="cs-change-label">now</span>
+            <span class="cs-change-value" data-reveal-url="<%= reveal_secret_path(@environment, key: change["key"]) %>"><span class="cs-mask">••••••</span></span>
+            <span class="cs-change-label">→ proposed</span>
+          <% end %>
+          <span class="cs-change-value" data-reveal-url="<%= reveal_change_request_path(@environment, request.id, key: change["key"]) %>"><span class="cs-mask">••••••</span></span>
+          <button type="button" class="cs-iconbtn" data-action="reveal-change" title="Reveal" aria-label="Reveal <%= change["key"] %>"><%= icon(:eye) %></button>
+        <% else %>
+          <span class="cs-change-gone"><%= request.pending? ? "Value hidden (no key)" : "Value applied to the credentials file" %></span>
+        <% end %>
+        <% if change["type"] %><span class="cs-type"><%= RailsCredentialsWeb::Secret::TYPES.fetch(change["type"], change["type"]) %></span><% end %>
+        <% if change["note"].present? %><span class="cs-note"><%= icon(:info) %><span><%= change["note"] %></span></span><% end %>
+      </span>
+    </li>
+  <% end %>
+</ol>
+
+<% if request.pending? && !@problem %>
+  <div class="cs-review">
+    <%= form_with url: approve_change_request_path(@environment, request.id), method: :post, local: true, class: "cs-review-approve" do %>
+      <% if @out_of_date %>
+        <label class="cs-check"><%= check_box_tag :apply_anyway, "1" %> I checked: apply anyway</label>
+      <% end %>
+      <% if request.by == current_credentials_user %>
+        <span class="cs-hint">You proposed this, so someone else has to approve it.</span>
+      <% end %>
+      <button type="submit" class="cs-btn cs-btn--primary" <%= "disabled" if request.by == current_credentials_user %>>Approve and apply</button>
+    <% end %>
+    <%= form_with url: reject_change_request_path(@environment, request.id), method: :post, local: true, class: "cs-review-reject" do %>
+      <%= text_field_tag :note, nil, placeholder: "Reason (optional)", "aria-label": "Reason for rejecting" %>
+      <button type="submit" class="cs-btn"><%= request.by == current_credentials_user ? "Withdraw" : "Reject" %></button>
+    <% end %>
+  </div>
+<% end %>
+
+<%= javascript_tag nonce: true do %>
+(function () {
+  // Reveal fetches the current and the proposed value, one at a time, like the secrets page.
+  document.querySelectorAll("[data-action=reveal-change]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var boxes = btn.parentNode.querySelectorAll("[data-reveal-url]");
+      var on = !btn.classList.contains("is-on");
+      btn.classList.toggle("is-on", on);
+      boxes.forEach(function (box) {
+        if (!on) { box.innerHTML = '<span class="cs-mask">••••••</span>'; return; }
+        fetch(box.dataset.revealUrl, { headers: { Accept: "application/json" }, credentials: "same-origin" })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+          .then(function (j) { var pre = document.createElement("pre"); pre.textContent = j.value === "" ? "(empty)" : j.value; box.innerHTML = ""; box.appendChild(pre); })
+          .catch(function () { box.textContent = "(couldn't load)"; });
+      });
+    });
+  });
+})();
+<% end %>

@@ -15,10 +15,28 @@ module RailsCredentialsWeb
     # Its `stale_after_days:` section also sets when secrets are flagged as stale.
     attr_accessor :metadata_path
 
+    # The activity log: who added, changed or deleted which secret, and when. Never
+    # values. Relative to Rails.root; meant to be committed.
+    attr_accessor :activity_path
+
+    # Where change requests are saved, relative to Rails.root. Meant to be committed.
+    attr_accessor :requests_path
+
+    # Credentials files whose changes must go through a change request, by name
+    # ("default" is config/credentials.yml.enc): e.g. %w[production], or true for all.
+    attr_accessor :require_approval_for
+
     def initialize
       @authorize     = ->(controller) { Rails.env.development? && Configuration.local_request?(controller.request) }
       @current_user  = ->(_controller) { Configuration.git_user }
       @metadata_path = "config/credentials_meta.yml"
+      @activity_path = "config/credentials_activity.jsonl"
+      @requests_path = "config/credentials_requests"
+      @require_approval_for = []
+    end
+
+    def approval_required?(env_name)
+      require_approval_for == true || Array(require_approval_for).map(&:to_s).include?(env_name.to_s)
     end
 
     # From this machine. If the app has turned off Rails' host check (config.hosts.clear),

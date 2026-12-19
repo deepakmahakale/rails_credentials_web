@@ -12,7 +12,10 @@ A web UI for Rails encrypted credentials. Mount it in your app, open `/credentia
 - **Every credentials file as a tab:** `config/credentials.yml.enc` (shown as "shared") plus each `config/credentials/<name>.yml.enc`. The page opens on the file Rails is currently using. Files without a key show a lock.
 - **Values stay masked.** They are never rendered into the page. Reveal, copy and edit each fetch a single value, and those responses are sent with `Cache-Control: no-store`.
 - **Nested keys as dotted paths** (`aws.access_key_id`), with search by key name and a type for each value: String, Multiline, URL, Number, Boolean or List.
-- **Add and edit** a secret's value, type and note. Editing changes only the lines that hold that value, so comments, key style (`:key:`, `"key":`) and layout elsewhere in the file are kept. Every write is parsed back and checked first: the changed secret must read back exactly, and every other secret must be unchanged.
+- **Add, edit and delete** a secret's value, type and note. Changes touch only the lines that hold that value, so comments, key style (`:key:`, `"key":`) and layout elsewhere in the file are kept. Every write is parsed back and checked first: the changed secret must read back exactly, and every other secret must be unchanged. Deleting the last key under a parent removes the parent too.
+- **Activity log:** who added, changed, rotated, deleted or synced which secret, and when, per credentials file, with a **History** button on every secret (see [The activity log](#the-activity-log)).
+- **Change requests:** propose a change instead of saving it, and someone else with the key reviews a masked diff and approves it, through your normal pull requests. You can require this for chosen files, such as production (see [Change requests](#change-requests)).
+- **A CI check** that fails on keys due for rotation and on pending change requests, with no keys needed (see [CI check](#ci-check)).
 - **Notes**, shown under the value. They are stored in a separate file and are never secret.
 - **Last-changed times**, plus **Rotate soon** / **Rotate now** highlights for secrets that haven't changed in a while (see [Stale secrets](#stale-secrets)).
 - **Sync** starts tracking secrets added outside the UI, for example with `bin/rails credentials:edit`.
@@ -36,6 +39,8 @@ The generator adds this line to `config/routes.rb`:
 mount RailsCredentialsWeb::Engine, at: "/credentials" if Rails.env.development?
 ```
 
+It also adds `config/credentials_activity.jsonl merge=union` to `.gitattributes` (see [The activity log](#the-activity-log)). If you installed an earlier version, add that line yourself.
+
 Restart your server and open http://localhost:3000/credentials.
 
 The gem is only needed in development. The mount line refers to it only in development, so leaving it out of other environments is safe.
@@ -50,6 +55,7 @@ RailsCredentialsWeb.configure do |c|
   c.authorize     = ->(controller) { Rails.env.development? } # e.g. to allow requests from Docker
   c.current_user  = ->(controller) { controller.request.env["warden"]&.user&.email }
   c.metadata_path = "config/credentials_meta.yml"
+  c.require_approval_for = %w[production] # changes to config/credentials/production.yml.enc need a change request
 end
 ```
 
@@ -58,6 +64,9 @@ end
 | `authorize` | Development only, local requests only (see [Security](#security)) | Receives the controller. Return `true` to allow the request. Anything else gets a 403. |
 | `current_user` | `git config user.name`, else `$USER` | Receives the controller. Recorded as `updated_by` in the metadata file. |
 | `metadata_path` | `config/credentials_meta.yml` | Where types, notes and times are stored, relative to `Rails.root`. |
+| `activity_path` | `config/credentials_activity.jsonl` | Where the activity log is kept, relative to `Rails.root`. If you change it, update the `.gitattributes` line to match. |
+| `requests_path` | `config/credentials_requests` | The folder for change request files, relative to `Rails.root`. |
+| `require_approval_for` | `[]` (none) | Credentials files whose changes must go through a change request, by name (`"default"` is `config/credentials.yml.enc`), or `true` for all. |
 
 ## Security
 
@@ -115,9 +124,77 @@ stale_after_days:
 - Untracked secrets have no date, so they're never flagged. Synced secrets count from the sync date.
 - `stale_after_days` is a reserved top-level key, so don't name a credentials file `stale_after_days.yml.enc`.
 
+## The activity log
+
+Every add, value change, note or type change, delete and sync is appended to `config/credentials_activity.jsonl`, one JSON object per line. Like the metadata file it **never holds values**, so commit it, and your team shares the history.
+
+```json
+{"at":"2026-12-11T09:14:02Z","env":"default","event":"updated","key":"stripe.secret_key","by":"Priya Raman","stale":"error"}
+```
+
+- **Events:** `added`, `updated` (the value changed; `stale` is set when the key was flagged, i.e. it was a rotation), `edited` (only the note or type changed; `changed` lists which), `deleted`, `synced` (with `keys`).
+- **The Activity page** (`/credentials/<file>/activity`, or the **Activity** switch) shows each credentials file's timeline, newest first. Click a person or a key to filter by them. The **History** button on a secret opens its own timeline.
+- **Merging:** the generator adds `config/credentials_activity.jsonl merge=union` to `.gitattributes`. Lines are only ever appended, so when two branches both add events, git keeps both instead of reporting a conflict. The page sorts by time, so the order of lines doesn't matter.
+- **History starts when you start using the UI.** Changes made with `bin/rails credentials:edit` aren't logged. Use **Sync** to start tracking those secrets.
+- A deleted secret's entry in the metadata file is removed, but its events stay in the log.
+
+## Change requests
+
+Instead of saving a change, propose it. Someone else with the key reviews it and approves it, through your normal pull requests.
+
+1. **Propose:** in the add or edit form, add a reason and click **Propose change** (or delete a secret in a file that requires approval). This saves a request file in `config/credentials_requests/`; `credentials.yml.enc` isn't touched.
+2. **Open a pull request** with that file. The request is plain YAML, so the PR diff shows which keys, what kind of change, who and why. Only the new values are encrypted, with the target file's own key:
+   ```yaml
+   env: default
+   title: Rotate Stripe key after contractor offboarding
+   by: Priya Raman
+   status: pending
+   changes:
+   - op: update
+     key: stripe.secret_key
+     type: string
+   values: QSU99ilK4DGGdro/FC2x5Szb…   # sealed; only someone with the key can read it
+   ```
+3. **Review:** a teammate with the key checks out the branch and opens **Requests** in the UI. They see a masked diff (now → proposed, with a reveal for each value) and click **Approve and apply** or **Reject** (with a reason). They then commit the result to the same pull request.
+4. **On approval** the changes are written with the same checks as any edit. The proposer is recorded as `updated_by` and the reviewer as `approved_by`, the activity log gets every step, and the sealed values are removed from the request file, which stays as a record.
+
+The rules:
+- You can't approve your own request; you can withdraw it.
+- If one of the request's keys changed since it was proposed, the reviewer is warned and has to tick "apply anyway". Changes to other keys don't count, so approving one request doesn't block the next.
+- **Required approval:** with `c.require_approval_for = %w[production]`, every add, edit and delete in that file becomes a change request. This is enforced on the server, not just hidden in the UI.
+- Proposals never touch `credentials.yml.enc`, so two people proposing at once don't conflict. Only the reviewer writes the encrypted file.
+
+**What makes this enforceable is your Git host, not this gem.** Names come from each developer's own `git config`, so make a `CODEOWNERS` rule require the right reviewers on the files involved:
+
+```
+# .github/CODEOWNERS
+/config/credentials*   @your-org/platform
+```
+
+`/config/credentials*` covers the credentials files, `credentials_meta.yml`, the activity log and `credentials_requests/`. Turn on "Require review from Code Owners" for your main branch.
+
+## CI check
+
+```sh
+bin/rails rails_credentials_web:check
+```
+
+It fails (exit status 1) when a secret is flagged **Rotate now** or a change request is still pending, and lists **Rotate soon** secrets without failing. It needs no keys: it reads only `credentials_meta.yml` and the request files.
+
+```
+Rotate now (changed over 365 days ago):
+  default: stripe.secret_key (last changed 2025-11-03)
+Pending change requests:
+  default: Add SendGrid for transactional email by Priya Raman (config/credentials_requests/20261211-091402-add-sendgrid-for-transactional-email.yml)
+Credentials check failed.
+```
+
+The gem has to be loaded where the check runs. Either run it with `RAILS_ENV=development`, or add the gem to the test group too (`group: [:development, :test]`; the mount line still only mounts it in development).
+
 ## Limitations
 
-- **No delete or rename yet.** Use `bin/rails credentials:edit`. The same goes for lists holding anything other than text (e.g. `ports: [80, 443]`), so numbers are never silently turned into strings.
+- **No rename yet**, and groups are deleted one secret at a time. Lists holding anything other than text (e.g. `ports: [80, 443]`) can be deleted but not edited, so numbers are never silently turned into strings. Use `bin/rails credentials:edit` for those.
+- **Anyone can be anyone.** Names in the history and on change requests come from `git config user.name` (or your `current_user` setting), which each developer sets themselves. Treat them as a record, not proof. Your pull request review and `CODEOWNERS` are what enforce who may change what (see [Change requests](#change-requests)).
 - **Inline YAML parents.** If a parent key is written inline (`aws: {a: 1}`), or an edited value is an anchor used elsewhere, the whole file is rewritten instead of edited in place. Comments in that file are then lost, and the UI tells you.
 - **Comments on list items.** Editing a hyphen list rewrites its item lines, so a comment at the end of an item line is dropped. Comments above and below the list are kept.
 - **Keys containing dots.** A key such as `"api.v1": x` can't be told apart from `api: { v1: x }`, so it can't be revealed or edited.
@@ -128,10 +205,9 @@ stale_after_days:
 
 ## Roadmap
 
-1. **Stale and expiry reminders:** `expires_at` and `rotate_every` per secret, a filter for stale or expiring secrets, a `rake rails_credentials_web:check` task for CI, and a boot-time warning in development.
-2. **Change requests:** a dev proposes changes in a request (stored as `config/rails_credentials_web/requests/*.yml`, with proposed values encrypted with the same key). A second dev reviews a masked diff per environment and approves it, and only then is it applied. Authors can't approve their own requests.
-3. Delete and rename, with history in the metadata file.
-4. A compare view across environments (which keys are missing in production).
+1. **Several changes in one request** (the request format already supports it; the form proposes one at a time).
+2. **More reminders:** `expires_at` and `rotate_every` per secret, and a filter for stale or expiring secrets.
+3. Rename, and a compare view across environments (which keys are missing in production).
 
 ## Development
 
