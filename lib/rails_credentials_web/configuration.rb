@@ -24,7 +24,7 @@ module RailsCredentialsWeb
     # From this machine. If the app has turned off Rails' host check (config.hosts.clear),
     # the Host header must be local too, or a DNS-rebinding page could read secrets.
     def self.local_request?(request)
-      request.local? && (Rails.application.config.hosts.any? || request.host.in?(%w[localhost 127.0.0.1 ::1 [::1]]) ||
+      request.local? && (Rails.application.config.hosts&.any? || request.host.in?(%w[localhost 127.0.0.1 ::1 [::1]]) ||
                          request.host.end_with?(".localhost"))
     end
 
