@@ -25,5 +25,30 @@ module RailsCredentialsWeb
     def current_credentials_user
       RailsCredentialsWeb.config.current_user.call(self)
     end
+
+    def metadata
+      @metadata ||= Metadata.current
+    end
+
+    def activity
+      @activity ||= Activity.current
+    end
+
+    def set_environments
+      @environments = Environment.all
+    end
+
+    def set_environment
+      @environment = find_environment
+    end
+
+    def find_environment
+      @environments.find { |e| e.name == params[:env] } or raise ActionController::RoutingError, "No credentials file named #{params[:env]}"
+    end
+
+    def ensure_readable
+      problem = @environment.problem
+      redirect_to environment_path(@environment), alert: problem if problem
+    end
   end
 end

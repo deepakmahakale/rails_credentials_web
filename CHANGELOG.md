@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Delete a secret** from its row (asks for confirmation first). Like add and edit, only that secret's lines change, comments elsewhere are kept, and the result is verified before it's written. Parent keys left empty are removed too. Its metadata entry is removed; its history stays in the activity log.
+- **Activity log:** `config/credentials_activity.jsonl` records who added, changed, rotated (a value change on a key flagged Rotate soon or Rotate now), edited the note or type of, deleted or synced which secret, and when. It never holds values, and is meant to be committed. Configurable with `activity_path`.
+- **Activity page** per credentials file (`/credentials/<file>/activity`), grouped by day and filterable by person or key, plus a **History** button on every secret.
+- The install generator adds `config/credentials_activity.jsonl merge=union` to `.gitattributes`, so log lines added on two branches merge without conflicts. **Existing installs:** add that line yourself.
+- **Change requests:** **Propose change** saves an add, edit or delete as a request file in `config/credentials_requests/` instead of writing the credentials. The file is readable YAML (keys, kind of change, who, why) with only the new values sealed with the target file's key, so it reviews well in a pull request. A teammate with the key reviews a masked diff on the new **Requests** page and approves (which applies it, recording `approved_by`) or rejects it with a reason. You can't approve your own request. A request is flagged out of date only when one of its own keys changed since it was proposed (checked with HMACs made with the file's key, which reveal nothing about values). Request files from pull requests are loaded with `YAML.safe_load` and checked for shape.
+- **`require_approval_for`:** files whose changes must go through a change request (e.g. `%w[production]`), enforced on the server. `requests_path` sets where requests are saved.
+- **`bin/rails rails_credentials_web:check`** for CI: fails on secrets flagged Rotate now and on pending change requests, lists Rotate soon. It needs no keys.
+- README: change requests, `CODEOWNERS` setup and the CI check.
+
 ## 0.1.1
 
 ### Security
