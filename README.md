@@ -227,7 +227,7 @@ The tests boot a small Rails app in a temp folder and drive the UI end to end, i
 Update `RailsCredentialsWeb::VERSION` and `CHANGELOG.md`, commit, then push a tag:
 
 ```sh
-git tag v0.1.1 && git push origin v0.1.1
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 The release workflow runs the tests and publishes to RubyGems through trusted publishing (no API key).

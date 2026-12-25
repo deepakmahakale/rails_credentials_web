@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 ### Added
 
@@ -12,6 +12,10 @@
 - **`require_approval_for`:** files whose changes must go through a change request (e.g. `%w[production]`), enforced on the server. `requests_path` sets where requests are saved.
 - **`bin/rails rails_credentials_web:check`** for CI: fails on secrets flagged Rotate now and on pending change requests, lists Rotate soon. It needs no keys.
 - README: change requests, `CODEOWNERS` setup and the CI check.
+
+### Fixed
+
+- Opening `/credentials` no longer fails with a `NoMethodError` when the app sets `config.hosts = nil`. The local `Host` check still applies in that case.
 
 ## 0.1.1
 
